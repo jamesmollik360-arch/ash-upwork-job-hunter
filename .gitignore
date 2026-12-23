@@ -1,0 +1,44 @@
+# Python virtual environments & bytecode
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+
+# Build & packaging outputs
+dist/
+build/
+installer/output/
+android_app/output/
+android_app/.gradle/
+android_app/build/
+android_app/app/build/
+android_app/local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# Secrets, local databases, runtime config, auth tokens & logs
+.env
+.env.*
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+config.json
+*oauth_tokens*.json
+mcp_tools_cache.json
+last_mcp_raw.json
+mcp_stderr.log
+*.log
+.mcp-auth/
+
+# OS & IDE noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.iml

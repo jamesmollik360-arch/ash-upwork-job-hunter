@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="splash_bg">#0F1110</color>
+    <color name="surface_dark">#181C19</color>
+    <color name="surface_border">#2A312B</color>
+    <color name="upwork_green">#14A800</color>
+    <color name="upwork_green_dark">#108A00</color>
+    <color name="text_white">#FFFFFF</color>
+    <color name="text_muted">#A2B19E</color>
+    <color name="danger_red">#EF5350</color>
+</resources>

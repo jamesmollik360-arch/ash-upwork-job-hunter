@@ -1,0 +1,100 @@
+name: Build Android Companion APK
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to stamp on the APK (e.g. 1.2.0). Leave empty to read version.py"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve app version
+        id: ver
+        run: |
+          if [ -n "${{ github.event.inputs.version }}" ]; then
+            APP_VER="${{ github.event.inputs.version }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            APP_VER="${GITHUB_REF#refs/tags/v}"
+          elif [ -f "version.py" ]; then
+            APP_VER=$(python3 -c "import version; print(version.APP_VERSION)")
+          else
+            APP_VER="1.2.0"
+          fi
+          APP_VER="${APP_VER#v}"
+          echo "version=${APP_VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${APP_VER}" >> "$GITHUB_OUTPUT"
+          echo "Resolved Android APK version: v${APP_VER}"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Decode optional Android release keystore
+        id: signing
+        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "${RUNNER_TEMP}/release.jks"
+          echo "keystore_path=${RUNNER_TEMP}/release.jks" >> "$GITHUB_OUTPUT"
+
+      - name: Build release APK
+        working-directory: android_app
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          gradle assembleRelease \
+            -PappVersion="${{ steps.ver.outputs.version }}" \
+            -PgithubRepo="${{ github.repository }}" \
+            --no-daemon
+
+      - name: Stage versioned APK artifact
+        run: |
+          mkdir -p android_app/output
+          APK_SRC="android_app/app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK_SRC" ]; then
+            APK_SRC="android_app/app/build/outputs/apk/release/app-release-unsigned.apk"
+          fi
+          OUT_APK="android_app/output/AshUpworkJobHunter_v${{ steps.ver.outputs.version }}.apk"
+          cp "$APK_SRC" "$OUT_APK"
+          ls -lh "$OUT_APK"
+          sha256sum "$OUT_APK"
+
+      - name: Upload APK build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AshUpworkJobHunter_v${{ steps.ver.outputs.version }}_apk
+          path: android_app/output/AshUpworkJobHunter_v${{ steps.ver.outputs.version }}.apk
+
+      - name: Attach APK to GitHub Release (on tag push)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          files: |
+            android_app/output/AshUpworkJobHunter_v${{ steps.ver.outputs.version }}.apk
+          generate_release_notes: true

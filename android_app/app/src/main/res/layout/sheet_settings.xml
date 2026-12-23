@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@color/surface_dark">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="22dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Companion Settings"
+            android:textColor="@color/text_white"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/txtSheetVersion"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="Ash Upwork Job Hunter · v1.2.0 · BY JAMIL MOLLICK"
+            android:textColor="@color/upwork_green"
+            android:textSize="12sp" />
+
+        <com.google.android.material.textfield.TextInputLayout
+            style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:hint="Cloudflare Tunnel URL"
+            android:textColorHint="@color/text_muted"
+            app:boxStrokeColor="@color/upwork_green"
+            app:hintTextColor="@color/upwork_green">
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/inputSheetUrl"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="textUri"
+                android:singleLine="true"
+                android:textColor="@color/text_white" />
+        </com.google.android.material.textfield.TextInputLayout>
+
+        <com.google.android.material.textfield.TextInputLayout
+            style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:hint="Remote PIN (Optional)"
+            android:textColorHint="@color/text_muted"
+            app:boxStrokeColor="@color/upwork_green"
+            app:hintTextColor="@color/upwork_green">
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/inputSheetPin"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="textPassword"
+                android:singleLine="true"
+                android:textColor="@color/text_white" />
+        </com.google.android.material.textfield.TextInputLayout>
+
+        <com.google.android.material.textfield.TextInputLayout
+            style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:hint="ntfy.sh Topic (Optional Push Alerts)"
+            android:textColorHint="@color/text_muted"
+            app:boxStrokeColor="@color/upwork_green"
+            app:hintTextColor="@color/upwork_green">
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/inputSheetNtfy"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="textNoSuggestions"
+                android:singleLine="true"
+                android:textColor="@color/text_white" />
+        </com.google.android.material.textfield.TextInputLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="Tip: Subscribe to the same topic in the free ntfy Android app (or tap Open ntfy below) to receive instant background alerts when your PC finds a matching job."
+            android:textColor="@color/text_muted"
+            android:textSize="11.5sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnSheetSave"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="16dp"
+            android:text="Save &amp; Reload"
+            android:textAllCaps="false"
+            android:textColor="@color/text_white"
+            android:textStyle="bold"
+            app:backgroundTint="@color/upwork_green"
+            app:cornerRadius="24dp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSheetCheckUpdate"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:text="Check for App Update"
+                android:textAllCaps="false"
+                android:textColor="@color/text_white"
+                android:textSize="12.5sp"
+                app:cornerRadius="22dp"
+                app:strokeColor="@color/upwork_green" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSheetOpenNtfy"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:text="Open ntfy Topic"
+                android:textAllCaps="false"
+                android:textColor="@color/text_white"
+                android:textSize="12.5sp"
+                app:cornerRadius="22dp"
+                app:strokeColor="@color/surface_border" />
+        </LinearLayout>
+
+    </LinearLayout>
+</ScrollView>

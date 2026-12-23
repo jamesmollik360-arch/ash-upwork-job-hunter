@@ -1,0 +1,1133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ash Upwork Job Hunter — By Jamil Mollick</title>
+  <link rel="icon" type="image/png" href="/assets/app_icon.png" />
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("ash_upwork_theme");
+        if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- Remote PIN Lock Overlay -->
+  <div id="pin-overlay" class="modal-overlay hidden">
+    <div class="modal-card pin-card">
+      <div class="modal-header-brand">
+        <img src="/assets/app_icon.png" alt="Ash Upwork Job Hunter" class="brand-icon-sm" />
+        <div>
+          <h2>Ash Upwork Job Hunter</h2>
+          <span class="brand-subtext">BY JAMIL MOLLICK</span>
+        </div>
+      </div>
+      <p class="muted text-sm mb-12">Enter your Remote PIN to unlock access.</p>
+      <form id="pin-unlock-form">
+        <input type="password" id="pin-unlock-input" class="input-field pin-input" placeholder="Enter PIN" autocomplete="off" required />
+        <div id="pin-unlock-error" class="inline-error hidden"></div>
+        <button type="submit" class="btn btn-primary btn-full">Unlock</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- First-Run Gemini API Key Onboarding Modal -->
+  <div id="onboarding-modal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="modal-header-brand">
+        <img src="/assets/app_icon.png" alt="Logo" class="brand-icon-sm" />
+        <div>
+          <h2>Welcome to Ash Upwork Job Hunter</h2>
+          <span class="brand-subtext">BY JAMIL MOLLICK</span>
+        </div>
+      </div>
+      <p class="muted text-sm mb-12">Add your Gemini API key to activate Stage 3 Bangla summaries, learned style training, and cover letter generation.</p>
+
+      <label class="field-label">Gemini API Key</label>
+      <div class="input-row">
+        <input type="password" id="onboard-api-key" class="input-field" placeholder="AIzaSy..." autocomplete="off" />
+        <button type="button" class="btn btn-outline" onclick="toggleSecretVisibility('onboard-api-key', this)">Show</button>
+      </div>
+
+      <label class="field-label mt-12">Model</label>
+      <select id="onboard-model" class="input-field"></select>
+
+      <div id="onboard-status" class="status-banner hidden mt-12"></div>
+
+      <div class="modal-actions mt-16">
+        <button type="button" class="btn btn-ghost" id="btn-onboard-skip">Skip for now</button>
+        <button type="button" class="btn btn-outline" id="btn-onboard-test">Test Connection</button>
+        <button type="button" class="btn btn-primary" id="btn-onboard-save">Save &amp; Continue</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Wrong Portfolio? Fix & Teach Modal -->
+  <div id="fix-portfolio-modal" class="modal-overlay hidden">
+    <div class="modal-card modal-lg">
+      <div class="modal-top-row">
+        <div>
+          <h3>Wrong Portfolio? Fix &amp; Teach</h3>
+          <p class="muted text-xs">Pick the right link(s) below. Future matching jobs will automatically use this rule.</p>
+        </div>
+        <button class="icon-close-btn" onclick="closeModal('fix-portfolio-modal')" aria-label="Close">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="mt-12">
+        <div class="input-row">
+          <input type="text" id="fix-port-search" class="input-field input-sm" placeholder="Filter portfolio items by niche, title, or keyword..." />
+        </div>
+        <div id="fix-port-checklist" class="checklist-box mt-8"></div>
+      </div>
+
+      <details class="mt-10 quick-add-details">
+        <summary class="clickable text-xs font-semibold green-text icon-inline">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+          Or add a brand-new portfolio link on the spot
+        </summary>
+        <div class="grid-2 mt-8">
+          <input type="text" id="fix-new-title" class="input-field input-sm" placeholder="Title (e.g. Real Estate Reel Sample)" />
+          <input type="text" id="fix-new-niche" class="input-field input-sm" placeholder="Niche (e.g. Real Estate)" />
+          <input type="url" id="fix-new-url" class="input-field input-sm" placeholder="https://drive.google.com/..." />
+          <select id="fix-new-type" class="input-field input-sm">
+            <option value="folder">Folder</option>
+            <option value="video">Individual Video</option>
+            <option value="channel">YouTube Channel</option>
+          </select>
+        </div>
+        <label class="toggle-row mt-8 text-xs">
+          <input type="checkbox" id="fix-new-is-ai" />
+          <span>Mark as AI Video (strictly restricted to AI jobs only)</span>
+        </label>
+      </details>
+
+      <div class="grid-2 mt-12">
+        <div>
+          <label class="field-label">Trigger Niche</label>
+          <input type="text" id="fix-rule-niche" class="input-field input-sm" placeholder="e.g. Real Estate, Podcast, Football" />
+        </div>
+        <div>
+          <label class="field-label">Trigger Keywords (comma-separated)</label>
+          <input type="text" id="fix-rule-keywords" class="input-field input-sm" placeholder="e.g. real estate, property tour, realtor" />
+        </div>
+      </div>
+
+      <div class="mt-10">
+        <label class="field-label">How should we update this job's cover letter?</label>
+        <div class="radio-row">
+          <label class="radio-pill">
+            <input type="radio" name="fix-action-mode" value="replace" checked />
+            <span>Replace link instantly ($0 cost)</span>
+          </label>
+          <label class="radio-pill">
+            <input type="radio" name="fix-action-mode" value="regenerate" />
+            <span>Regenerate cover letter with Gemini</span>
+          </label>
+        </div>
+      </div>
+
+      <div id="fix-port-status" class="status-banner hidden mt-10"></div>
+
+      <div class="modal-actions mt-16">
+        <button type="button" class="btn btn-ghost" onclick="closeModal('fix-portfolio-modal')">Cancel</button>
+        <button type="button" class="btn btn-primary" id="btn-submit-fix-portfolio">Save Rule &amp; Fix Letter</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Save Edit & Train AI Result / Style Rule Suggestion Modal -->
+  <div id="train-result-modal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="modal-top-row">
+        <div>
+          <h3 class="icon-inline">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#14A800" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            Saved to Training Center
+          </h3>
+          <p class="muted text-xs">Future similar jobs will retrieve this edited cover letter as a few-shot example.</p>
+        </div>
+        <button class="icon-close-btn" onclick="closeModal('train-result-modal')" aria-label="Close">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="mt-12">
+        <label class="field-label">What Changed (Recorded on Example)</label>
+        <div id="train-change-summary" class="info-callout text-sm"></div>
+      </div>
+
+      <div class="mt-12" id="train-suggested-rule-wrap">
+        <label class="field-label">Optional: Save as a Reusable Style Rule</label>
+        <input type="text" id="train-rule-title" class="input-field input-sm mb-8" placeholder="Rule title (e.g. Direct opener for podcast edits)" />
+        <textarea id="train-rule-text" class="input-field text-sm" rows="2" placeholder="Describe the reusable writing/pricing rule..."></textarea>
+        <div class="btn-row mt-8">
+          <select id="train-rule-cat" class="input-field input-sm" style="width:auto;">
+            <option value="tone">Tone</option>
+            <option value="wording">Wording</option>
+            <option value="length">Length</option>
+            <option value="formatting">Formatting</option>
+            <option value="pricing">Pricing</option>
+            <option value="forbidden">Forbidden</option>
+          </select>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-save-suggested-rule">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+            Add to Style Rules
+          </button>
+        </div>
+      </div>
+
+      <div class="modal-actions mt-16">
+        <button type="button" class="btn btn-outline" onclick="closeModal('train-result-modal')">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add / Edit Portfolio Item Modal -->
+  <div id="portfolio-item-modal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="modal-top-row">
+        <h3 id="port-modal-title">Add Portfolio Item</h3>
+        <button class="icon-close-btn" onclick="closeModal('portfolio-item-modal')" aria-label="Close">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <input type="hidden" id="port-edit-id" value="" />
+      <div class="mt-12">
+        <label class="field-label">Title</label>
+        <input type="text" id="port-inp-title" class="input-field" placeholder="e.g. Podcast Full Episodes & Clips" />
+      </div>
+      <div class="grid-2 mt-10">
+        <div>
+          <label class="field-label">Niche</label>
+          <input type="text" id="port-inp-niche" class="input-field" placeholder="e.g. Podcast" />
+        </div>
+        <div>
+          <label class="field-label">Type</label>
+          <select id="port-inp-type" class="input-field">
+            <option value="folder">Folder</option>
+            <option value="video">Video</option>
+            <option value="channel">YouTube Channel</option>
+          </select>
+        </div>
+      </div>
+      <div class="mt-10">
+        <label class="field-label">Verified URL</label>
+        <input type="url" id="port-inp-url" class="input-field" placeholder="https://drive.google.com/..." />
+      </div>
+      <div class="mt-10">
+        <label class="field-label">Matching Keywords (comma-separated)</label>
+        <input type="text" id="port-inp-keywords" class="input-field" placeholder="podcast, multicam, episode, interview" />
+      </div>
+      <div class="mt-10">
+        <label class="field-label">Notes (optional)</label>
+        <input type="text" id="port-inp-notes" class="input-field" placeholder="When to use this link..." />
+      </div>
+      <label class="toggle-row mt-10">
+        <input type="checkbox" id="port-inp-is-ai" />
+        <span>AI Video item (STRICT: never sent on non-AI jobs)</span>
+      </label>
+      <div id="port-modal-err" class="inline-error hidden mt-8"></div>
+      <div class="modal-actions mt-16">
+        <button type="button" class="btn btn-ghost" onclick="closeModal('portfolio-item-modal')">Cancel</button>
+        <button type="button" class="btn btn-primary" id="btn-save-port-item">Save Item</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit Auto-Collected Past Work Link Modal -->
+  <div id="past-link-modal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="modal-top-row">
+        <h3>Edit Past Work Link</h3>
+        <button class="icon-close-btn" onclick="closeModal('past-link-modal')" aria-label="Close">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <input type="hidden" id="past-link-edit-id" value="" />
+      <div class="mt-10">
+        <label class="field-label">Display Title</label>
+        <input type="text" id="past-link-title" class="input-field" placeholder="e.g. Football Doc Final Delivery" />
+      </div>
+      <div class="grid-2 mt-10">
+        <div>
+          <label class="field-label">Niche</label>
+          <input type="text" id="past-link-niche" class="input-field" placeholder="e.g. Documentary, Podcast" />
+        </div>
+        <div>
+          <label class="field-label">Client Name</label>
+          <input type="text" id="past-link-client" class="input-field" placeholder="Client name" />
+        </div>
+      </div>
+      <div class="mt-10">
+        <label class="field-label">Matching Keywords (comma-separated)</label>
+        <input type="text" id="past-link-keywords" class="input-field" placeholder="history, documentary, maps, voiceover" />
+      </div>
+      <label class="toggle-row mt-10">
+        <input type="checkbox" id="past-link-is-ai" />
+        <span>AI Video sample (strictly restricted to AI jobs only)</span>
+      </label>
+      <label class="toggle-row mt-8">
+        <input type="checkbox" id="past-link-enabled" checked />
+        <span>Active for smart cover letter opening hooks</span>
+      </label>
+      <div class="modal-actions mt-16">
+        <button type="button" class="btn btn-ghost" onclick="closeModal('past-link-modal')">Cancel</button>
+        <button type="button" class="btn btn-primary" id="btn-save-past-link">Save Changes</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Upwork-Style App Shell -->
+  <div class="app-shell">
+    <!-- Clean White Upwork-Style Top Navigation Bar -->
+    <header class="upwork-navbar">
+      <div class="nav-left">
+        <div class="brand-lockup" onclick="switchTab('feed')">
+          <img src="/assets/app_icon.png" alt="Ash Upwork Job Hunter" class="brand-logo" />
+          <div class="brand-stack">
+            <span class="brand-name">Ash Upwork Job Hunter</span>
+            <span class="brand-subtext">BY JAMIL MOLLICK</span>
+          </div>
+        </div>
+
+        <nav class="top-nav-links">
+          <button class="top-nav-btn active" data-tab="feed">
+            Job Feed <span class="count-pill" id="badge-feed">0</span>
+          </button>
+          <button class="top-nav-btn" data-tab="proposals">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg>
+            Proposals &amp; Status <span class="count-pill" id="badge-saved">0</span>
+          </button>
+          <button class="top-nav-btn" data-tab="portfolio">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+            Portfolio <span class="count-pill" id="badge-portfolio">0</span>
+          </button>
+          <button class="top-nav-btn" data-tab="training">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/></svg>
+            Training Center <span class="count-pill" id="badge-training">0</span>
+          </button>
+          <button class="top-nav-btn" data-tab="rejected">
+            Rejected Log <span class="count-pill" id="badge-rejected">0</span>
+          </button>
+          <button class="top-nav-btn" data-tab="settings">
+            Settings
+          </button>
+        </nav>
+      </div>
+
+      <div class="nav-right">
+        <div class="nav-search-wrap">
+          <svg class="search-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input type="text" id="global-search-input" class="nav-search-input" placeholder="Search jobs, skills, country..." />
+        </div>
+
+        <!-- Live Upwork MCP Status & Account Chip -->
+        <button id="btn-mcp-connect" class="mcp-chip" title="1-Click Official Upwork Sign-In via mcp-remote">
+          <span id="mcp-dot" class="status-dot dot-disconnected"></span>
+          <span id="mcp-btn-label">Connect Upwork</span>
+          <span id="active-account-chip" class="account-tag hidden"></span>
+        </button>
+
+        <!-- Connects Pill -->
+        <div class="connects-chip" title="Available Upwork Connects">
+          Connects: <strong id="connects-balance">--</strong>
+        </div>
+
+        <!-- Compact Scan Pills -->
+        <button id="btn-scan-now" class="btn btn-outline btn-pill btn-sm">Scan Now</button>
+        <button id="btn-backfill" class="btn btn-primary btn-pill btn-sm">5-Hr Backfill</button>
+      </div>
+    </header>
+
+    <!-- Missing Node.js / npx Banner -->
+    <div id="node-missing-banner" class="alert-strip hidden">
+      <span class="icon-inline">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--warn-text)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+        <span><strong>Node.js (npx)</strong> is required for 1-Click Upwork Sign-In (<code>mcp-remote</code>), but wasn't detected on this PC.</span>
+      </span>
+      <div class="btn-group">
+        <button class="btn btn-primary btn-sm" id="btn-install-nodejs">Install Node.js LTS (1-Click)</button>
+        <button class="btn btn-outline btn-sm" id="btn-recheck-nodejs">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+          Re-check
+        </button>
+      </div>
+    </div>
+
+    <!-- Main Content Area -->
+    <main class="page-body">
+      <!-- ==================== TAB 1 & 2: JOB FEED / APPLIED & SAVED ==================== -->
+      <section id="view-jobs" class="feed-layout">
+        <!-- Left Feed Stream -->
+        <div class="feed-column">
+          <!-- Upwork-Style Charcoal Status Banner -->
+          <div class="charcoal-banner">
+            <div class="charcoal-left">
+              <div class="charcoal-eyebrow">LIVE LOCAL-FIRST ENGINE · $0 PRE-FILTERING</div>
+              <div class="charcoal-status" id="scan-status-line">Ready to scan Upwork for passing video editing jobs</div>
+            </div>
+            <div class="charcoal-metrics">
+              <div class="charcoal-pill">
+                <span>Next Scan</span>
+                <strong id="countdown-timer" class="mono">10:00</strong>
+                <button id="btn-toggle-scheduler" class="mini-dark-btn" title="Pause / Resume 10-min scan" aria-label="Pause or resume scan">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/></svg>
+                </button>
+              </div>
+              <div class="charcoal-pill" id="cost-pill" title="Today's Gemini API cost">
+                <span>Today API</span>
+                <strong id="today-cost" class="mono">$0.0000</strong>
+              </div>
+            </div>
+          </div>
+
+          <!-- Soft Upwork Green Highlight Strip -->
+          <div class="soft-green-bar">
+            <div class="soft-green-left">
+              <span class="icon-inline">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#14A800" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>
+                <span>Safe Mode: Manual Apply Only</span>
+              </span>
+              <span>·</span>
+              <span>Seen IDs: <strong id="stat-seen-total" class="mono">0</strong></span>
+              <span>·</span>
+              <span>Model: <strong id="stat-active-model" class="mono">--</strong></span>
+              <span>·</span>
+              <span id="stat-app-version" class="ver-link clickable" title="Click to check for updates">v1.2.0</span>
+            </div>
+            <button class="link-btn" id="btn-strip-demo">Run Demo Batch</button>
+          </div>
+
+          <!-- Feed Subheader Tabs -->
+          <div class="feed-subbar">
+            <h2 id="queue-title">Jobs you might like</h2>
+            <span class="meta-text" id="queue-count-label">0 jobs</span>
+          </div>
+
+          <!-- Upwork-Style Job Feed List -->
+          <div id="job-queue-list" class="upwork-job-list"></div>
+        </div>
+
+        <!-- Right-Side Detail Inspector / Sidebar -->
+        <aside class="inspector-column" id="job-detail-pane">
+          <!-- Empty / Account Overview State -->
+          <div id="detail-empty" class="sidebar-overview">
+            <div class="upwork-side-card">
+              <div class="side-profile-head">
+                <img src="/assets/app_icon.png" alt="Icon" class="side-avatar" />
+                <div>
+                  <div class="side-profile-name" id="side-account-name">Connect Upwork</div>
+                  <div class="meta-text" id="side-account-role">Click Connect Upwork above to sign in</div>
+                </div>
+              </div>
+              <div class="side-divider"></div>
+              <div class="side-stat-row">
+                <span class="meta-text">Connects Available</span>
+                <strong id="side-connects">--</strong>
+              </div>
+              <div class="side-stat-row">
+                <span class="meta-text">Portfolio Items</span>
+                <strong id="side-portfolio-count">0</strong>
+              </div>
+              <div class="side-stat-row">
+                <span class="meta-text">Learned Rules &amp; Edits</span>
+                <strong id="side-training-count">0</strong>
+              </div>
+              <button class="btn btn-primary btn-pill btn-full mt-12" id="btn-empty-demo">Run 5-Job Sample Test</button>
+            </div>
+
+            <div class="upwork-side-card mt-12">
+              <div class="side-card-title">How Phase 1 Learns From You</div>
+              <p class="meta-text mt-8" style="line-height:1.55;">
+                1. Click any job on the left to inspect its Bangla summary, warnings, and AI cover letter.<br /><br />
+                2. Spot a wrong portfolio link? Click <strong>Wrong Portfolio? Fix &amp; Teach</strong> to permanently route that niche.<br /><br />
+                3. Edit any cover letter and click <strong>Save Edit &amp; Train AI</strong> so future proposals mirror your exact voice.
+              </p>
+            </div>
+          </div>
+
+          <!-- Active Job Detail Inspector -->
+          <div id="detail-content" class="inspector-content hidden">
+            <div class="inspector-header">
+              <div class="inspector-title-row">
+                <button class="btn btn-ghost btn-sm mobile-back-btn" id="btn-mobile-back">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
+                  Back
+                </button>
+                <h2 id="detail-title">Job Title</h2>
+              </div>
+              <div class="detail-meta-chips" id="detail-meta-chips"></div>
+              <div class="inspector-actions">
+                <button class="btn btn-primary btn-pill btn-sm" id="btn-open-apply">
+                  Apply now
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+                </button>
+                <button class="btn btn-outline btn-pill btn-sm" id="btn-open-details">
+                  Details
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+                </button>
+                <button class="btn btn-soft-green btn-pill btn-sm" id="btn-mark-applied">Mark Applied</button>
+                <button class="btn btn-ghost btn-pill btn-sm" id="btn-mark-saved">Save</button>
+                <button class="btn btn-danger-ghost btn-pill btn-sm" id="btn-dismiss">Dismiss</button>
+              </div>
+            </div>
+
+            <div class="inspector-body">
+              <!-- Highlighted Warning Banner -->
+              <div class="warning-banner hidden" id="detail-warnings-box">
+                <div class="warning-title icon-inline">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--warn-text)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+                  সতর্কতা (Warnings)
+                </div>
+                <ul id="detail-warnings-list" class="warning-list"></ul>
+              </div>
+
+              <!-- Client Stats Card -->
+              <div class="panel-card">
+                <div class="panel-title icon-inline">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                  ক্লায়েন্ট প্রোফাইল (Client Stats)
+                </div>
+                <div class="client-grid" id="detail-client-grid"></div>
+              </div>
+
+              <!-- Bangla Summary & Portfolio Note + Fix & Teach -->
+              <div class="panel-card">
+                <div class="panel-header-row">
+                  <div class="panel-title icon-inline">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#14A800" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+                    কাজ: (Bangla Summary)
+                  </div>
+                  <button class="btn btn-outline btn-xs" id="btn-fix-portfolio">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+                    Wrong Portfolio? Fix &amp; Teach
+                  </button>
+                </div>
+                <ul id="detail-bangla-summary" class="bangla-list"></ul>
+                <div class="portfolio-note-box hidden" id="detail-portfolio-note-box">
+                  <svg class="svg-shrink" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#14A800" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+                  <span id="detail-portfolio-note"></span>
+                </div>
+              </div>
+
+              <!-- Phase 2: Client Attachments -->
+              <div class="panel-card hidden" id="detail-attachments-box">
+                <div class="panel-header-row">
+                  <div class="panel-title icon-inline">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#14A800" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                    Client Attachments (<span id="detail-attachments-count">0</span>)
+                  </div>
+                  <span class="meta-text">Honesty guardrail: cover letter never claims files were opened</span>
+                </div>
+                <div id="detail-attachments-list" class="attachments-list"></div>
+              </div>
+
+              <!-- Editable Cover Letter + Save Edit & Train AI -->
+              <div class="panel-card">
+                <div class="panel-header-row">
+                  <div>
+                    <div class="panel-title">Cover Letter</div>
+                    <span class="meta-text" id="cover-letter-stats">0 words</span>
+                  </div>
+                  <div class="btn-group">
+                    <button class="btn btn-primary btn-xs" id="btn-save-train">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg>
+                      Save Edit &amp; Train AI
+                    </button>
+                    <button class="btn btn-outline btn-xs" id="btn-copy-letter">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                      Copy
+                    </button>
+                  </div>
+                </div>
+                <textarea id="detail-cover-letter" class="cover-letter-textarea" rows="9"></textarea>
+                <div class="regen-bar">
+                  <input type="text" id="regen-note-input" class="input-field input-sm" placeholder='Regenerate instruction (e.g. "quote $50", "make shorter")...' />
+                  <button class="btn btn-outline btn-sm" id="btn-regenerate">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg>
+                    Regenerate
+                  </button>
+                </div>
+              </div>
+
+              <!-- Screening Answers -->
+              <div class="panel-card hidden" id="detail-screening-box">
+                <div class="panel-header-row">
+                  <div class="panel-title">Screening Answers</div>
+                  <button class="btn btn-outline btn-xs" id="btn-copy-all-screening">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                    Copy All
+                  </button>
+                </div>
+                <div id="detail-screening-list" class="screening-list"></div>
+              </div>
+
+              <!-- Original Job Description -->
+              <details class="panel-card">
+                <summary class="panel-title clickable">Original Upwork Job Description &amp; Token Cost</summary>
+                <pre id="detail-description" class="job-desc-pre"></pre>
+                <div id="detail-cost-meta" class="meta-text mt-8"></div>
+              </details>
+            </div>
+          </div>
+        </aside>
+      </section>
+
+      <!-- ==================== TAB 2: PROPOSALS & STATUS TRACKER ==================== -->
+      <section id="view-proposals" class="full-view hidden">
+        <div class="view-header">
+          <div>
+            <h2>Proposals &amp; Status Tracker</h2>
+            <p class="meta-text" id="proposals-sync-meta">Polls active Upwork proposals every 15 minutes (read-only) with instant Windows &amp; chime alerts.</p>
+          </div>
+          <div class="btn-group">
+            <div class="subtab-bar">
+              <button class="subtab-btn prop-view-btn active" data-propview="tracker">Tracked Proposals</button>
+              <button class="subtab-btn prop-view-btn" data-propview="saved">Saved Jobs</button>
+            </div>
+            <select id="proposals-status-filter" class="input-field input-sm" style="width:170px;">
+              <option value="all">All Statuses</option>
+              <option value="sent">Sent</option>
+              <option value="viewed">Viewed by Client</option>
+              <option value="message_received">Message Received</option>
+              <option value="hired">Hired</option>
+              <option value="declined">Declined / Archived</option>
+            </select>
+            <input type="text" id="proposals-search-input" class="input-field input-sm" style="width:200px;" placeholder="Search proposals..." />
+            <button class="btn btn-primary btn-pill btn-sm" id="btn-refresh-proposals">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+              Refresh Status
+            </button>
+          </div>
+        </div>
+
+        <div id="proposals-note-banner" class="status-banner status-info hidden"></div>
+
+        <!-- Tracked Proposals Table -->
+        <div id="proposals-tracker-pane" class="panel-card table-wrap">
+          <table class="upwork-table">
+            <thead>
+              <tr>
+                <th>Status</th>
+                <th>Job Title &amp; Client</th>
+                <th>Activity</th>
+                <th>Cover Letter &amp; Portfolio</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="proposals-table-body"></tbody>
+          </table>
+        </div>
+
+        <!-- Saved Jobs Quick List -->
+        <div id="proposals-saved-pane" class="panel-card hidden">
+          <div class="panel-title">Saved &amp; Locally Applied Jobs</div>
+          <div id="saved-jobs-quick-list" class="stack-list mt-10"></div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: PORTFOLIO MANAGER ==================== -->
+      <section id="view-portfolio" class="full-view hidden">
+        <div class="view-header">
+          <div>
+            <h2>Portfolio Library &amp; Smart Routing</h2>
+            <p class="meta-text">Verified niche folders, individual samples, YouTube channels, and permanent "Fix &amp; Teach" routing rules. Items marked <strong>AI ONLY</strong> are never sent for non-AI jobs.</p>
+          </div>
+          <div class="btn-group">
+            <select id="portfolio-niche-filter" class="input-field input-sm" style="width:170px;">
+              <option value="all">All Niches</option>
+            </select>
+            <input type="text" id="portfolio-search-input" class="input-field input-sm" style="width:220px;" placeholder="Search links, keywords..." />
+            <button class="btn btn-primary btn-pill btn-sm" id="btn-add-portfolio">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+              Add Portfolio Item
+            </button>
+          </div>
+        </div>
+
+        <!-- Learned Routing Rules Card -->
+        <div class="panel-card">
+          <div class="panel-header-row">
+            <div>
+              <div class="panel-title icon-inline">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#14A800" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
+                Learned Portfolio Routing Rules (Highest Priority)
+              </div>
+              <p class="meta-text">Created automatically when you use "Wrong Portfolio? Fix &amp; Teach" on any job.</p>
+            </div>
+          </div>
+          <div id="portfolio-rules-list" class="rules-grid mt-8"></div>
+        </div>
+
+        <!-- Portfolio Items Grid -->
+        <div class="panel-card">
+          <div class="panel-title icon-inline">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#14A800" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+            Verified Portfolio Items (<span id="portfolio-items-count">0</span>)
+          </div>
+          <div class="table-wrap mt-8">
+            <table class="upwork-table">
+              <thead>
+                <tr>
+                  <th>Title &amp; Notes</th>
+                  <th>Niche</th>
+                  <th>Type</th>
+                  <th>Keywords</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="portfolio-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Phase 2: Past Work Links (Auto-Collected from Chats) -->
+        <div class="panel-card">
+          <div class="panel-header-row">
+            <div>
+              <div class="panel-title icon-inline">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#14A800" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                Past Work Links (Auto-Collected from Chats) (<span id="past-links-count">0</span>)
+              </div>
+              <p class="meta-text">Extracted locally ($0 cost) from your sent Upwork messages (Drive, YouTube, Frame.io, Vimeo, Dropbox, Loom). Matching links are featured in future opening hooks.</p>
+            </div>
+            <button class="btn btn-outline btn-pill btn-sm" id="btn-portfolio-sync-chats">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+              Sync Chats Now
+            </button>
+          </div>
+          <div class="table-wrap mt-8">
+            <table class="upwork-table">
+              <thead>
+                <tr>
+                  <th>Submission &amp; Context</th>
+                  <th>Platform</th>
+                  <th>Niche &amp; Keywords</th>
+                  <th>Client</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="past-links-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 4: TRAINING CENTER ==================== -->
+      <section id="view-training" class="full-view hidden">
+        <div class="view-header">
+          <div>
+            <h2>Training Center</h2>
+            <p class="meta-text">Every cover letter edit, style fix, and hired winning proposal trains the local $0 retrieval engine so future Gemini proposals mirror your proven winners.</p>
+          </div>
+          <div class="btn-group">
+            <button class="btn btn-outline btn-pill btn-sm" id="btn-training-daily-sync">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+              Sync Account &amp; Chats Now
+            </button>
+            <div class="subtab-bar">
+              <button class="subtab-btn active" data-subtab="hired">Winning Proposals (Hired) <span class="count-pill" id="badge-hired-sub">0</span></button>
+              <button class="subtab-btn" data-subtab="style-rules">Writing &amp; Style Rules</button>
+              <button class="subtab-btn" data-subtab="playbooks">Niche Playbooks</button>
+              <button class="subtab-btn" data-subtab="examples">Learned Examples Log</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Daily Sync Progress Bar -->
+        <div id="training-sync-progress" class="panel-card sync-progress-card hidden">
+          <div class="panel-header-row" style="margin-bottom:6px;">
+            <strong class="text-sm" id="training-sync-label">Syncing Upwork account &amp; chats...</strong>
+            <span class="mono text-xs green-text font-semibold" id="training-sync-pct">0%</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="training-sync-fill" style="width:0%;"></div>
+          </div>
+        </div>
+
+        <!-- Sub-Tab 0: Winning Proposals (Hired) -->
+        <div id="subtab-hired" class="subtab-pane">
+          <div class="panel-card">
+            <div class="panel-header-row">
+              <div>
+                <div class="panel-title icon-inline">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#14A800" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+                  Winning Proposals (Hired Jobs)
+                  <span class="tag tag-applied">Highest Retrieval Weight (2.2x)</span>
+                </div>
+                <p class="meta-text">Auto-collected when a proposal flips to Hired or during Daily Sync. Prioritized above all other examples in Gemini Stage 3.</p>
+              </div>
+              <input type="text" id="hired-search-input" class="input-field input-sm" style="width:220px;" placeholder="Search hired jobs..." />
+            </div>
+
+            <details class="mt-10 quick-add-details">
+              <summary class="clickable text-xs font-semibold green-text icon-inline">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+                Add a past Hired / Winning Proposal manually
+              </summary>
+              <div class="grid-3 mt-8">
+                <input type="text" id="hired-inp-title" class="input-field input-sm" placeholder="Hired job title" />
+                <input type="text" id="hired-inp-niche" class="input-field input-sm" placeholder="Niche (e.g. Documentary, Football)" />
+                <input type="text" id="hired-inp-budget" class="input-field input-sm" placeholder="Rate / Budget (e.g. $80/video)" />
+              </div>
+              <div class="grid-2 mt-8">
+                <input type="text" id="hired-inp-client" class="input-field input-sm" placeholder="Client name (optional)" />
+                <input type="text" id="hired-inp-links" class="input-field input-sm" placeholder="Winning portfolio link(s) used" />
+              </div>
+              <textarea id="hired-inp-letter" class="input-field mt-8 text-sm" rows="3" placeholder="Paste the exact cover letter that won this job..."></textarea>
+              <button class="btn btn-primary btn-sm mt-8" id="btn-add-hired-job">Save Winning Proposal</button>
+            </details>
+
+            <div id="hired-jobs-list" class="stack-list mt-12"></div>
+          </div>
+        </div>
+
+        <!-- Sub-Tab 1: Writing & Style Rules -->
+        <div id="subtab-style-rules" class="subtab-pane hidden">
+          <div class="panel-card">
+            <div class="panel-title">Add Writing or Style Fix</div>
+            <div class="grid-3 mt-8">
+              <input type="text" id="new-rule-title" class="input-field input-sm" placeholder="Rule title (e.g. Never say 'I would love to')" />
+              <select id="new-rule-category" class="input-field input-sm">
+                <option value="tone">Tone</option>
+                <option value="wording">Wording</option>
+                <option value="length">Length</option>
+                <option value="formatting">Formatting</option>
+                <option value="pricing">Pricing</option>
+                <option value="forbidden">Forbidden Phrase</option>
+              </select>
+              <button class="btn btn-primary btn-sm" id="btn-add-style-rule">Save Style Rule</button>
+            </div>
+            <textarea id="new-rule-text" class="input-field mt-8 text-sm" rows="2" placeholder="Write exact instruction (e.g. Keep talking-head proposals under 95 words and ask for a reference video.)"></textarea>
+          </div>
+
+          <div id="style-rules-list" class="stack-list mt-12"></div>
+        </div>
+
+        <!-- Sub-Tab 2: Niche Playbooks -->
+        <div id="subtab-playbooks" class="subtab-pane hidden">
+          <div class="panel-card">
+            <div class="panel-title">Add or Update Niche Playbook</div>
+            <input type="hidden" id="pb-edit-id" value="" />
+            <div class="grid-3 mt-8">
+              <input type="text" id="pb-niche" class="input-field input-sm" placeholder="Niche (e.g. Podcast)" />
+              <input type="text" id="pb-title" class="input-field input-sm" placeholder="Playbook title" />
+              <input type="text" id="pb-keywords" class="input-field input-sm" placeholder="Keywords (comma-separated)" />
+            </div>
+            <textarea id="pb-instructions" class="input-field mt-8 text-sm" rows="3" placeholder="Exact winning structure, questions to ask, pricing range, and proof links for this niche..."></textarea>
+            <div class="btn-row mt-8">
+              <button class="btn btn-primary btn-sm" id="btn-save-playbook">Save Playbook</button>
+              <button class="btn btn-ghost btn-sm" id="btn-clear-playbook">Clear</button>
+            </div>
+          </div>
+
+          <div id="playbooks-list" class="stack-list mt-12"></div>
+        </div>
+
+        <!-- Sub-Tab 3: Learned Examples Log -->
+        <div id="subtab-examples" class="subtab-pane hidden">
+          <div class="panel-card">
+            <div class="panel-header-row">
+              <div class="panel-title icon-inline">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#14A800" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/></svg>
+                Saved Cover Letter Training Pairs (Original AI Draft vs. Your Edited Final)
+              </div>
+              <input type="text" id="examples-search-input" class="input-field input-sm" style="width:240px;" placeholder="Search learned examples..." />
+            </div>
+            <div id="training-examples-list" class="stack-list mt-10"></div>
+          </div>
+
+          <div class="panel-card mt-12">
+            <div class="panel-title">Anonymized Chat Voice References (<span id="voice-snippets-count">0</span>)</div>
+            <p class="meta-text mb-8">Clean writing-style snippets extracted locally ($0 cost) from your own sent Upwork replies during Daily Sync.</p>
+            <div id="voice-snippets-list" class="rules-grid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 5: REJECTED LOG ==================== -->
+      <section id="view-rejected" class="full-view hidden">
+        <div class="view-header">
+          <div>
+            <h2>Rejected Log</h2>
+            <p class="meta-text">Full audit trail of Stage 1 local ($0 cost) and Stage 3 Gemini AI rejections.</p>
+          </div>
+          <div class="btn-group">
+            <select id="rejected-stage-filter" class="input-field input-sm" style="width:180px;">
+              <option value="all">All Stages</option>
+              <option value="local_stage1">Stage 1 · Local ($0)</option>
+              <option value="gemini_stage3">Stage 3 · Gemini AI</option>
+            </select>
+            <input type="text" id="rejected-search-input" class="input-field input-sm" style="width:220px;" placeholder="Search reason, title, country..." />
+          </div>
+        </div>
+        <div class="panel-card table-wrap">
+          <table class="upwork-table">
+            <thead>
+              <tr>
+                <th>Time (BD)</th>
+                <th>Stage</th>
+                <th>Job Title</th>
+                <th>Country</th>
+                <th>Budget</th>
+                <th>Exact Reject Reason</th>
+                <th>Links</th>
+              </tr>
+            </thead>
+            <tbody id="rejected-table-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 6: SETTINGS ==================== -->
+      <section id="view-settings" class="full-view hidden">
+        <div class="view-header">
+          <div>
+            <h2>Settings</h2>
+            <p class="meta-text">Stored persistently in <code id="settings-data-dir">%APPDATA%\AshUpworkJobHunter\</code></p>
+          </div>
+        </div>
+
+        <div class="settings-grid">
+          <!-- Gemini API Settings -->
+          <div class="panel-card">
+            <div class="panel-title icon-inline">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#14A800" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg>
+              Gemini API Configuration
+            </div>
+            <p class="meta-text mb-12">Called ONLY for jobs passing Stage 1 local filters. Training prompt is cached automatically.</p>
+
+            <label class="field-label">Gemini API Key <span id="saved-key-badge" class="pill-mini"></span></label>
+            <div class="input-row">
+              <input type="password" id="settings-api-key" class="input-field" placeholder="Enter new Gemini API key (AIzaSy...)" autocomplete="off" />
+              <button type="button" class="btn btn-outline" onclick="toggleSecretVisibility('settings-api-key', this)">Show</button>
+            </div>
+
+            <label class="field-label mt-12">Model Selector</label>
+            <select id="settings-model-select" class="input-field"></select>
+
+            <div id="custom-model-wrap" class="hidden mt-8">
+              <label class="field-label">Custom Model ID</label>
+              <input type="text" id="settings-custom-model" class="input-field" placeholder="e.g. gemini-3.5-flash-lite" />
+            </div>
+
+            <div id="gemini-test-status" class="status-banner hidden mt-12"></div>
+
+            <div class="btn-row mt-16">
+              <button class="btn btn-primary" id="btn-save-gemini">Save Key &amp; Model</button>
+              <button class="btn btn-outline" id="btn-test-gemini">Test Connection</button>
+            </div>
+          </div>
+
+          <!-- Upwork Account & MCP Settings -->
+          <div class="panel-card">
+            <div class="panel-title icon-inline">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#14A800" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>
+              Upwork Account &amp; MCP Connection
+            </div>
+            <p class="meta-text mb-12">1-Click Official Upwork Sign-In via <code>mcp-remote</code>. Works with any Upwork account.</p>
+
+            <div class="mcp-status-box">
+              <div style="min-width:0;flex:1;">
+                <span id="settings-mcp-dot" class="status-dot dot-disconnected"></span>
+                <strong id="settings-mcp-state">Disconnected</strong>
+                <div class="meta-text" id="settings-mcp-source">Official Upwork Sign-In (mcp-remote)</div>
+              </div>
+              <div class="btn-group">
+                <button class="btn btn-primary btn-sm" id="btn-settings-mcp-connect">Sign In / Connect</button>
+                <button class="btn btn-ghost btn-sm" id="btn-settings-mcp-disconnect">Disconnect</button>
+              </div>
+            </div>
+
+            <div class="account-selector-box mt-12">
+              <div class="input-row" style="justify-content:space-between;margin-bottom:5px;">
+                <label class="field-label" style="margin:0;">Active Upwork Account</label>
+                <button class="btn btn-ghost btn-xs" id="btn-refresh-accounts">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+                  Refresh
+                </button>
+              </div>
+              <select id="settings-account-select" class="input-field input-sm">
+                <option value="">Connect Upwork MCP to load accounts...</option>
+              </select>
+              <div class="meta-text mt-8" id="settings-account-meta">Freelancer account is auto-selected on connect.</div>
+            </div>
+
+            <div class="btn-row mt-12">
+              <button class="btn btn-danger-ghost btn-sm" id="btn-mcp-signout">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></svg>
+                Sign Out / Switch Upwork Account
+              </button>
+            </div>
+            <div id="mcp-detect-status" class="status-banner hidden mt-8"></div>
+
+            <details class="advanced-mcp-details mt-12">
+              <summary class="meta-text clickable font-semibold">Advanced MCP Config (Optional Custom Server / Manual JSON)</summary>
+              <div class="mt-10">
+                <div class="btn-row mb-8">
+                  <button class="btn btn-outline btn-xs" id="btn-mcp-use-official">Reset to Official mcp-remote</button>
+                  <button class="btn btn-ghost btn-xs" id="btn-mcp-autodetect">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                    Auto-Detect Local Config
+                  </button>
+                </div>
+                <textarea id="settings-mcp-json" class="code-textarea" rows="5" spellcheck="false"></textarea>
+                <button class="btn btn-outline btn-xs mt-8" id="btn-save-mcp-json">Save Custom MCP JSON</button>
+              </div>
+            </details>
+          </div>
+
+          <!-- Preferences & Remote Access -->
+          <div class="panel-card">
+            <div class="panel-title icon-inline">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#14A800" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>
+              Appearance, Sound &amp; Remote Access
+            </div>
+            <p class="meta-text mb-12">FastAPI runs on <code>127.0.0.1:8000</code> (Cloudflare Tunnel mobile mirroring ready).</p>
+
+            <div class="theme-setting-row">
+              <div>
+                <div class="field-label" style="margin:0;">App Theme</div>
+                <div class="meta-text">Switch between Upwork Light and Charcoal Dark mode.</div>
+              </div>
+              <div class="theme-segmented" role="group" aria-label="Theme selection">
+                <button type="button" class="theme-seg-btn active" id="btn-theme-light" data-theme-value="light">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+                  Light
+                </button>
+                <button type="button" class="theme-seg-btn" id="btn-theme-dark" data-theme-value="dark">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+                  Dark
+                </button>
+              </div>
+            </div>
+
+            <hr class="divider" />
+
+            <label class="toggle-row">
+              <input type="checkbox" id="pref-win-notify" checked />
+              <span>Windows Desktop Notifications (New Jobs &amp; Proposal Alerts)</span>
+            </label>
+
+            <div class="input-row mt-8" style="justify-content:space-between;">
+              <label class="toggle-row">
+                <input type="checkbox" id="pref-sound" />
+                <span>Notification Sound (Upwork-style dual-tone chime)</span>
+              </label>
+              <button class="btn btn-ghost btn-xs" id="btn-test-sound">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                Test Sound
+              </button>
+            </div>
+
+            <div class="btn-row mt-10">
+              <button class="btn btn-outline btn-sm" id="btn-test-win-notify">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+                Test Windows Notification
+              </button>
+            </div>
+
+            <label class="toggle-row mt-10">
+              <input type="checkbox" id="pref-tray" />
+              <span>Minimize to Windows System Tray when closing window</span>
+            </label>
+
+            <div class="input-row mt-12">
+              <label class="field-label" style="margin:0;flex:1;">Recurring Auto-Scan Interval (minutes)</label>
+              <input type="number" id="pref-interval" class="input-field input-sm" style="width:85px;" min="1" max="120" value="10" />
+            </div>
+
+            <div class="mt-12">
+              <label class="field-label">Mobile Push Alerts (Optional <code>ntfy.sh</code> Topic)</label>
+              <div class="input-row">
+                <input type="text" id="pref-ntfy-topic" class="input-field input-sm" placeholder="e.g. ash-upwork-alerts-9921" autocomplete="off" />
+                <button type="button" class="btn btn-outline btn-xs" id="btn-test-ntfy">Test Push</button>
+              </div>
+              <div class="meta-text mt-8">Sends instant push alerts to your Android phone via <code>ntfy.sh</code> even when the companion app is closed.</div>
+            </div>
+
+            <button class="btn btn-outline btn-sm mt-12" id="btn-save-prefs">Save Preferences</button>
+
+            <hr class="divider" />
+
+            <div class="panel-title icon-inline" style="font-size:13.5px;">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              Remote PIN Lock
+            </div>
+            <label class="toggle-row mt-8">
+              <input type="checkbox" id="pin-enabled" />
+              <span>Require PIN for remote / Cloudflare Tunnel access</span>
+            </label>
+            <label class="toggle-row mt-8">
+              <input type="checkbox" id="pin-lock-local" />
+              <span>Also lock local desktop window</span>
+            </label>
+            <input type="password" id="pin-new-value" class="input-field input-sm mt-8" placeholder="Set or change PIN (min 4 chars)" autocomplete="off" />
+            <button class="btn btn-primary btn-sm mt-10" id="btn-save-pin">Save PIN Settings</button>
+          </div>
+
+          <!-- Updates & Pipeline Diagnostics -->
+          <div class="panel-card">
+            <div class="panel-title icon-inline">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#14A800" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+              Daily Sync, Updates &amp; Diagnostics
+            </div>
+            <p class="meta-text mb-8">
+              Automatically syncs proposals, hired contracts, and past-work chat links every 24h (read-only, $0 API cost).
+            </p>
+            <div class="btn-row">
+              <button class="btn btn-primary btn-sm" id="btn-settings-daily-sync">Sync Account &amp; Chats Now</button>
+              <span class="meta-text" id="settings-last-sync-text">Not synced yet</span>
+            </div>
+            <div id="settings-sync-progress" class="mt-10 hidden">
+              <div class="panel-header-row" style="margin-bottom:4px;">
+                <span class="text-xs font-semibold" id="settings-sync-label">Syncing...</span>
+                <span class="mono text-xs green-text" id="settings-sync-pct">0%</span>
+              </div>
+              <div class="progress-track">
+                <div class="progress-fill" id="settings-sync-fill" style="width:0%;"></div>
+              </div>
+            </div>
+            <div id="settings-mcp-capabilities" class="detail-meta-chips mt-10"></div>
+
+            <hr class="divider" />
+
+            <p class="meta-text mb-12">
+              Installed version: <strong id="settings-app-version" class="mono">v1.2.0</strong> · Ash Upwork Job Hunter by Jamil Mollick.
+            </p>
+            <div class="btn-row">
+              <button class="btn btn-primary btn-sm" id="btn-check-updates">Check for Updates</button>
+              <button class="btn btn-outline btn-sm hidden" id="btn-launch-updater">
+                Open AppUpdateHelper
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+              </button>
+            </div>
+            <div id="update-check-status" class="status-banner hidden mt-10"></div>
+
+            <hr class="divider" />
+
+            <div class="panel-title icon-inline" style="font-size:13.5px;">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2"/><path d="M8.5 2h7"/><path d="M7 16h10"/></svg>
+              Local Pipeline Test
+            </div>
+            <p class="meta-text mb-12">Run a 5-job test batch through Stage 1 ($0), Stage 2 warnings, and Stage 3 Gemini + Training Center retrieval.</p>
+            <button class="btn btn-outline btn-sm" id="btn-run-demo">Run Sample Test Batch</button>
+            <div id="demo-status" class="status-banner hidden mt-10"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
