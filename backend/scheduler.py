@@ -48,10 +48,12 @@ class ScanOrchestrator:
         mcp_manager: UpworkMcpManager,
         broadcast_event: Callable[[str, dict[str, Any]], None],
         sync_service: Any = None,
+        cloud_sync: Any = None,
     ):
         self.mcp = mcp_manager
         self.broadcast = broadcast_event
         self.sync_service = sync_service
+        self.cloud_sync = cloud_sync
         self.scheduler = AsyncIOScheduler(timezone="UTC")
         self._scan_lock = asyncio.Lock()
         self._is_scanning = False
@@ -62,6 +64,7 @@ class ScanOrchestrator:
         self._job_id = "nova_recurring_scan"
         self._proposal_poll_job_id = "phase2_proposal_poll_15m"
         self._daily_sync_job_id = "phase2_daily_sync_24h"
+        self._cloud_poll_job_id = "v130_cloud_sync_poll_60s"
 
     def start(self) -> None:
         cfg = load_config()
@@ -97,9 +100,24 @@ class ScanOrchestrator:
                     coalesce=True,
                     next_run_time=datetime.now(timezone.utc) + timedelta(hours=24),
                 )
+            if self.cloud_sync is not None:
+                # v1.3.0: 60-second lightweight Cloud Hub poll for mobile remote_actions
+                self.scheduler.add_job(
+                    self._cloud_poll_tick,
+                    trigger=IntervalTrigger(seconds=60),
+                    id=self._cloud_poll_job_id,
+                    replace_existing=True,
+                    max_instances=1,
+                    coalesce=True,
+                    next_run_time=datetime.now(timezone.utc) + timedelta(seconds=15),
+                )
             self.scheduler.start()
             if cfg.scheduler_paused:
                 self.scheduler.pause_job(self._job_id)
+
+    async def _cloud_poll_tick(self) -> None:
+        if self.cloud_sync is not None:
+            await self.cloud_sync.sync_now(full_snapshot=False)
 
     async def _proposal_poll_tick(self) -> None:
         if self.sync_service is not None:
@@ -251,6 +269,8 @@ class ScanOrchestrator:
                     "usage": get_usage_summary(),
                     "mcp": self.mcp.get_status(),
                 })
+                if self.cloud_sync is not None:
+                    self.cloud_sync.trigger_push_async(full_snapshot=True)
             return stats
 
     async def _fetch_recent_candidates(self, limit_per_query: int = 5) -> list[dict[str, Any]]:

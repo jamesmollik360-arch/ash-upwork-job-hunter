@@ -33,9 +33,9 @@
         android:src="@drawable/ic_settings_gear"
         android:visibility="gone" />
 
-    <!-- First-Run Server URL Setup Overlay -->
+    <!-- 1-Step Pairing Code Login Screen -->
     <ScrollView
-        android:id="@+id/setupOverlay"
+        android:id="@+id/pairingOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="@color/splash_bg"
@@ -50,8 +50,8 @@
             android:padding="24dp">
 
             <ImageView
-                android:layout_width="76dp"
-                android:layout_height="76dp"
+                android:layout_width="82dp"
+                android:layout_height="82dp"
                 android:contentDescription="@string/app_name"
                 android:src="@drawable/ic_splash_logo" />
 
@@ -77,24 +77,24 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="24dp"
+                android:layout_marginTop="26dp"
                 android:background="@drawable/bg_dark_card"
                 android:orientation="vertical"
-                android:padding="20dp">
+                android:padding="22dp">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/setup_title"
+                    android:text="@string/pair_title"
                     android:textColor="@color/text_white"
-                    android:textSize="16sp"
+                    android:textSize="17sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:text="@string/setup_desc"
+                    android:text="@string/pair_desc"
                     android:textColor="@color/text_muted"
                     android:textSize="13sp" />
 
@@ -102,79 +102,46 @@
                     style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:hint="Cloudflare Tunnel URL (https://jobs.yourdomain.com)"
+                    android:layout_marginTop="18dp"
+                    android:hint="Enter Pairing Code from your PC (ASH-XXXX-XX)"
                     android:textColorHint="@color/text_muted"
                     app:boxStrokeColor="@color/upwork_green"
                     app:hintTextColor="@color/upwork_green">
 
                     <com.google.android.material.textfield.TextInputEditText
-                        android:id="@+id/inputSetupUrl"
+                        android:id="@+id/inputPairingCode"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:inputType="textUri"
+                        android:gravity="center"
+                        android:inputType="textCapCharacters|textNoSuggestions"
+                        android:letterSpacing="0.14"
                         android:singleLine="true"
-                        android:textColor="@color/text_white" />
-                </com.google.android.material.textfield.TextInputLayout>
-
-                <com.google.android.material.textfield.TextInputLayout
-                    style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:hint="Remote PIN (Optional)"
-                    android:textColorHint="@color/text_muted"
-                    app:boxStrokeColor="@color/upwork_green"
-                    app:hintTextColor="@color/upwork_green">
-
-                    <com.google.android.material.textfield.TextInputEditText
-                        android:id="@+id/inputSetupPin"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:inputType="textPassword"
-                        android:singleLine="true"
-                        android:textColor="@color/text_white" />
-                </com.google.android.material.textfield.TextInputLayout>
-
-                <com.google.android.material.textfield.TextInputLayout
-                    style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:hint="ntfy.sh Push Topic (Optional, e.g. ash-upwork-alerts)"
-                    android:textColorHint="@color/text_muted"
-                    app:boxStrokeColor="@color/upwork_green"
-                    app:hintTextColor="@color/upwork_green">
-
-                    <com.google.android.material.textfield.TextInputEditText
-                        android:id="@+id/inputSetupNtfy"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:inputType="textNoSuggestions"
-                        android:singleLine="true"
-                        android:textColor="@color/text_white" />
+                        android:textColor="@color/text_white"
+                        android:textSize="18sp"
+                        android:textStyle="bold" />
                 </com.google.android.material.textfield.TextInputLayout>
 
                 <TextView
-                    android:id="@+id/txtSetupError"
+                    android:id="@+id/txtPairingError"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="10dp"
                     android:textColor="@color/danger_red"
                     android:textSize="12.5sp"
                     android:visibility="gone" />
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnSetupConnect"
+                    android:id="@+id/btnLinkPc"
                     android:layout_width="match_parent"
-                    android:layout_height="50dp"
+                    android:layout_height="52dp"
                     android:layout_marginTop="18dp"
-                    android:text="Save &amp; Connect"
+                    android:text="Link to PC"
                     android:textAllCaps="false"
                     android:textColor="@color/text_white"
+                    android:textSize="15sp"
                     android:textStyle="bold"
                     app:backgroundTint="@color/upwork_green"
-                    app:cornerRadius="25dp" />
+                    app:cornerRadius="26dp" />
             </LinearLayout>
 
             <TextView
@@ -182,7 +149,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="18dp"
-                android:text="v1.2.0"
+                android:text="v1.3.0 · BY JAMIL MOLLICK"
                 android:textColor="@color/text_muted"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -239,12 +206,12 @@
             app:cornerRadius="24dp" />
 
         <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnOfflineChangeUrl"
+            android:id="@+id/btnOfflineSwitchPc"
             style="@style/Widget.MaterialComponents.Button.OutlinedButton"
             android:layout_width="220dp"
             android:layout_height="46dp"
             android:layout_marginTop="10dp"
-            android:text="Change Server URL"
+            android:text="Unlink / Switch PC"
             android:textAllCaps="false"
             android:textColor="@color/text_white"
             app:cornerRadius="23dp"
@@ -295,7 +262,7 @@
             android:background="@drawable/bg_pill_green"
             android:paddingHorizontal="14dp"
             android:paddingVertical="4dp"
-            android:text="v1.2.0"
+            android:text="v1.3.0"
             android:textColor="@color/text_white"
             android:textSize="12sp"
             android:textStyle="bold" />

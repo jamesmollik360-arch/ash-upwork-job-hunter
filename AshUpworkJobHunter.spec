@@ -30,6 +30,7 @@ hidden_imports = [
     "backend.gemini_service",
     "backend.notifications",
     "backend.sync_service",
+    "backend.cloud_sync",
     "backend.scheduler",
     "backend.updater_bridge",
     "backend.splash",

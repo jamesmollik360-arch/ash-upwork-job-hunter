@@ -65,9 +65,11 @@ class Phase2SyncService:
         self,
         mcp_manager: UpworkMcpManager,
         broadcast_event: Callable[[str, dict[str, Any]], None],
+        cloud_sync: Any = None,
     ):
         self.mcp = mcp_manager
         self.broadcast = broadcast_event
+        self.cloud_sync = cloud_sync
         self._proposal_lock = asyncio.Lock()
         self._daily_lock = asyncio.Lock()
 
@@ -277,6 +279,8 @@ class Phase2SyncService:
                     "sync_progress",
                     {**self.get_sync_state(), "usage": get_usage_summary()},
                 )
+                if self.cloud_sync is not None and summary["synced_count"] > 0:
+                    self.cloud_sync.trigger_push_async(full_snapshot=True)
             return summary
 
     async def run_daily_sync(self, silent_if_disconnected: bool = False) -> dict[str, Any]:

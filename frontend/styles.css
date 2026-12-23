@@ -1245,6 +1245,30 @@ html[data-theme="dark"] .prop-status-message_received {
   line-height: 1.55;
 }
 
+/* v1.3.0 Mobile Companion Pairing Code Box */
+.pairing-code-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: var(--bg-green-tint);
+  border: 1.5px solid var(--green);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+}
+.pairing-code-left {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pairing-code-value {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--text-primary);
+}
+
 .mobile-back-btn { display: none; }
 
 @media (max-width: 960px) {

@@ -1,0 +1,602 @@
+// Mobile-Optimized Upwork-Style Dark/Light Web UI served directly from Cloudflare Workers (GET /)
+// Works 24/7 even when the user's Windows PC is asleep or powered off.
+
+export const MOBILE_UI_HTML = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Ash Upwork Job Hunter — Mobile Cloud</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    (function(){
+      try {
+        var t = localStorage.getItem("ash_cloud_theme");
+        if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+      } catch(e){}
+    })();
+  </script>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg-page: #ffffff;
+      --bg-surface: #f7f7f7;
+      --bg-card: #ffffff;
+      --bg-green-tint: #f2f7f2;
+      --bg-green-soft: #ddf5d5;
+      --text-primary: #181818;
+      --text-secondary: #5e6d55;
+      --border: #e4ebe4;
+      --border-strong: #d0ddd0;
+      --green: #14a800;
+      --green-hover: #108a00;
+      --green-text: #0f6f00;
+      --warn-bg: #fff8e1;
+      --warn-border: #f0cf65;
+      --warn-text: #9a6700;
+      --danger-bg: #fce8e6;
+      --danger-border: #f5c2be;
+      --danger-text: #c5221f;
+      --blue-bg: #edf3fb;
+      --blue-text: #274c77;
+      --font: "Plus Jakarta Sans", "Hind Siliguri", system-ui, -apple-system, sans-serif;
+    }
+    html[data-theme="dark"] {
+      color-scheme: dark;
+      --bg-page: #0f1110;
+      --bg-surface: #151816;
+      --bg-card: #1b1f1c;
+      --bg-green-tint: #162417;
+      --bg-green-soft: #1b361a;
+      --text-primary: #f2f5f2;
+      --text-secondary: #a2b19e;
+      --border: #2a312b;
+      --border-strong: #39443b;
+      --green: #14a800;
+      --green-hover: #18bf00;
+      --green-text: #7ee787;
+      --warn-bg: #2b2310;
+      --warn-border: #6b5316;
+      --warn-text: #facc15;
+      --danger-bg: #321618;
+      --danger-border: #7a282d;
+      --danger-text: #fca5a5;
+      --blue-bg: #172538;
+      --blue-text: #9ec5fe;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font);
+      background: var(--bg-page);
+      color: var(--text-primary);
+      font-size: 14px;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+      padding-bottom: 72px;
+    }
+    .hidden { display: none !important; }
+    .topbar {
+      position: sticky; top: 0; z-index: 40;
+      background: var(--bg-card);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 14px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .brand { display: flex; flex-direction: column; line-height: 1.15; }
+    .brand-title { font-weight: 700; font-size: 15px; letter-spacing: -0.02em; }
+    .brand-sub { font-size: 9.5px; font-weight: 700; letter-spacing: 0.09em; color: var(--green); text-transform: uppercase; }
+    .top-actions { display: flex; align-items: center; gap: 6px; padding-right: 44px; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      border-radius: 999px; border: 1.5px solid transparent;
+      font-family: var(--font); font-size: 13px; font-weight: 600;
+      padding: 6px 12px; cursor: pointer; white-space: nowrap;
+    }
+    .btn-primary { background: var(--green); color: #fff; }
+    .btn-outline { background: transparent; border-color: var(--green); color: var(--green-text); }
+    .btn-ghost { background: var(--bg-surface); border-color: var(--border-strong); color: var(--text-primary); }
+    .btn-danger { background: transparent; border-color: var(--danger-border); color: var(--danger-text); }
+    .btn-sm { padding: 5px 11px; font-size: 12px; }
+    .btn-full { width: 100%; padding: 10px 14px; }
+    .sync-strip {
+      background: var(--bg-green-tint);
+      border-bottom: 1px solid var(--border);
+      padding: 7px 14px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 12px; color: var(--text-secondary);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+    .dot-on { background: var(--green); }
+    .dot-off { background: #df7a00; }
+    .tabs {
+      display: flex; gap: 6px; padding: 10px 14px;
+      background: var(--bg-surface); border-bottom: 1px solid var(--border);
+      overflow-x: auto;
+    }
+    .tab-btn {
+      border: 1px solid var(--border-strong); background: var(--bg-card);
+      color: var(--text-secondary); border-radius: 999px;
+      padding: 6px 13px; font-family: var(--font); font-size: 13px; font-weight: 600;
+      cursor: pointer; white-space: nowrap;
+    }
+    .tab-btn.active { background: var(--green); color: #fff; border-color: var(--green); }
+    .search-bar { padding: 10px 14px 4px; background: var(--bg-surface); }
+    .input {
+      width: 100%; background: var(--bg-card); color: var(--text-primary);
+      border: 1.5px solid var(--border-strong); border-radius: 10px;
+      padding: 9px 12px; font-family: var(--font); font-size: 14px;
+    }
+    .input:focus { outline: none; border-color: var(--green); }
+    .list { padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; background: var(--bg-surface); min-height: calc(100vh - 170px); }
+    .card {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: 14px; padding: 14px;
+    }
+    .card-title { font-size: 15.5px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.35; margin: 6px 0 4px; }
+    .meta { font-size: 12px; color: var(--text-secondary); }
+    .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+      background: var(--bg-surface); border: 1px solid var(--border); color: var(--text-secondary);
+    }
+    .pill-blue { background: var(--blue-bg); color: var(--blue-text); border-color: transparent; }
+    .pill-warn { background: var(--warn-bg); color: var(--warn-text); border-color: var(--warn-border); }
+    .pill-green { background: var(--bg-green-soft); color: var(--green-text); border-color: transparent; }
+    .pill-hired { background: var(--green); color: #fff; border-color: var(--green); }
+    .pill-danger { background: var(--danger-bg); color: var(--danger-text); border-color: var(--danger-border); }
+    .card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+    .drawer {
+      position: fixed; inset: 0; z-index: 90;
+      background: var(--bg-page); overflow-y: auto; padding-bottom: 32px;
+    }
+    .drawer-head {
+      position: sticky; top: 0; background: var(--bg-card);
+      border-bottom: 1px solid var(--border); padding: 12px 14px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .drawer-body { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+    .bangla-list { padding-left: 18px; font-size: 14.5px; line-height: 1.65; }
+    .bangla-list li { margin-bottom: 4px; }
+    .note-box {
+      background: var(--bg-green-tint); border-left: 3px solid var(--green);
+      padding: 9px 11px; border-radius: 8px; font-size: 14px; line-height: 1.65; margin-top: 8px;
+    }
+    .warn-box {
+      background: var(--warn-bg); border: 1px solid var(--warn-border);
+      border-radius: 12px; padding: 10px 12px; color: var(--warn-text); font-size: 13.5px; line-height: 1.6;
+    }
+    textarea.input { resize: vertical; line-height: 1.6; min-height: 160px; }
+    .pair-screen {
+      min-height: 100vh; background: #0f1110; color: #fff;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 24px;
+    }
+    .pair-card {
+      width: 100%; max-width: 390px; background: #181c19; border: 1px solid #2a312b;
+      border-radius: 16px; padding: 22px; margin-top: 18px;
+    }
+    .pair-input {
+      width: 100%; background: #0f1110; color: #fff; border: 1.5px solid #39443b;
+      border-radius: 10px; padding: 12px; font-size: 18px; font-weight: 700;
+      letter-spacing: 0.14em; text-align: center; text-transform: uppercase;
+    }
+    .pair-input:focus { outline: none; border-color: #14a800; }
+    .toast {
+      position: fixed; left: 16px; right: 16px; bottom: 18px; z-index: 200;
+      background: #181818; color: #fff; border-left: 4px solid #14a800;
+      padding: 11px 14px; border-radius: 10px; font-size: 13.5px; font-weight: 500;
+      box-shadow: 0 10px 26px rgba(0,0,0,0.35);
+    }
+  </style>
+</head>
+<body>
+  <!-- Web Fallback Pairing Screen (only shown if opened in a browser without mobile_token) -->
+  <div id="pair-screen" class="pair-screen hidden">
+    <div style="font-size:22px;font-weight:700;">Ash Upwork Job Hunter</div>
+    <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;color:#14a800;margin-top:3px;">BY JAMIL MOLLICK · CLOUD SYNC</div>
+    <div class="pair-card">
+      <div style="font-weight:600;font-size:15px;margin-bottom:6px;">Enter Pairing Code from your PC</div>
+      <div style="font-size:12.5px;color:#a2b19e;margin-bottom:14px;">Open Settings &rarr; Mobile Companion Pairing on your Windows PC and copy the code (e.g. ASH-4829-KX).</div>
+      <input id="web-pair-input" class="pair-input" placeholder="ASH-XXXX-XX" maxlength="16" autocomplete="off" />
+      <div id="web-pair-err" style="color:#fca5a5;font-size:12.5px;margin-top:8px;" class="hidden"></div>
+      <button id="btn-web-pair" class="btn btn-primary btn-full" style="margin-top:14px;">Link to PC</button>
+    </div>
+  </div>
+
+  <!-- Main Mobile Dashboard -->
+  <div id="app-root" class="hidden">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-title">Ash Upwork Job Hunter</span>
+        <span class="brand-sub">BY JAMIL MOLLICK</span>
+      </div>
+      <div class="top-actions">
+        <button id="btn-theme" class="btn btn-ghost btn-sm" title="Toggle Dark/Light">Theme</button>
+        <button id="btn-remote-scan" class="btn btn-primary btn-sm">Scan PC</button>
+      </div>
+    </header>
+
+    <div class="sync-strip">
+      <span id="pc-sync-status"><span class="dot dot-off"></span>Loading cloud sync...</span>
+      <button id="btn-refresh" class="btn btn-ghost btn-sm" style="padding:3px 10px;">Refresh</button>
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="feed">Job Feed (<span id="cnt-feed">0</span>)</button>
+      <button class="tab-btn" data-tab="saved">Applied / Saved (<span id="cnt-saved">0</span>)</button>
+      <button class="tab-btn" data-tab="proposals">Proposals (<span id="cnt-prop">0</span>)</button>
+      <button class="tab-btn" data-tab="portfolio">Portfolio (<span id="cnt-port">0</span>)</button>
+    </div>
+
+    <div class="search-bar">
+      <input id="search-input" class="input" placeholder="Search jobs, niche, country, links..." />
+    </div>
+
+    <main id="content-list" class="list"></main>
+  </div>
+
+  <!-- Full-Screen Mobile Job Detail Drawer -->
+  <div id="detail-drawer" class="drawer hidden">
+    <div class="drawer-head">
+      <button id="btn-close-drawer" class="btn btn-ghost btn-sm">&larr; Back</button>
+      <div style="display:flex;gap:6px;">
+        <button id="btn-d-apply" class="btn btn-primary btn-sm">Apply now</button>
+        <button id="btn-d-details" class="btn btn-outline btn-sm">Details</button>
+      </div>
+    </div>
+    <div id="drawer-body" class="drawer-body"></div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script>
+    const state = {
+      token: "",
+      tab: "feed",
+      dashboard: { jobs: [], proposals: [], portfolio_items: [], user: {} },
+      selectedJob: null,
+    };
+
+    function getToken() {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const qt = params.get("token");
+        if (qt) {
+          localStorage.setItem("ash_mobile_token", qt);
+          history.replaceState({}, "", "/");
+          return qt;
+        }
+        return localStorage.getItem("ash_mobile_token") || "";
+      } catch (e) { return ""; }
+    }
+
+    function esc(s) {
+      return String(s || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+    }
+
+    function stripWarn(s) {
+      return String(s || "").replace(/^[\\u26A0\\uFE0F\\s]+/, "").trim();
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      clearTimeout(window.__tt);
+      window.__tt = setTimeout(() => el.classList.add("hidden"), 3200);
+    }
+
+    async function api(path, opts = {}) {
+      const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
+      if (state.token) headers["Authorization"] = "Bearer " + state.token;
+      const resp = await fetch(path, { credentials: "same-origin", ...opts, headers });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.status === 401) {
+        try { localStorage.removeItem("ash_mobile_token"); } catch(e){}
+        state.token = "";
+        showPairScreen();
+        throw new Error("Session expired — please re-enter Pairing Code.");
+      }
+      if (!resp.ok) throw new Error(data.error || "Request failed");
+      return data;
+    }
+
+    function showPairScreen() {
+      document.getElementById("app-root").classList.add("hidden");
+      document.getElementById("detail-drawer").classList.add("hidden");
+      document.getElementById("pair-screen").classList.remove("hidden");
+    }
+
+    function showDashboardScreen() {
+      document.getElementById("pair-screen").classList.add("hidden");
+      document.getElementById("app-root").classList.remove("hidden");
+    }
+
+    function fmtSyncAgo(iso) {
+      if (!iso) return { text: "PC hasn't synced yet", online: false };
+      const diffSec = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 1000));
+      const online = diffSec <= 180;
+      if (diffSec < 60) return { text: "PC Online · Synced " + diffSec + "s ago", online: true };
+      const mins = Math.floor(diffSec / 60);
+      if (mins < 60) return { text: (online ? "PC Online" : "PC Idle") + " · Synced " + mins + "m ago", online };
+      const hrs = Math.floor(mins / 60);
+      return { text: "PC Offline · Last sync " + hrs + "h ago (24/7 Cloud Active)", online: false };
+    }
+
+    async function loadDashboard() {
+      try {
+        const data = await api("/api/mobile/dashboard");
+        state.dashboard = data;
+        showDashboardScreen();
+
+        const syncInfo = fmtSyncAgo(data.user?.last_pc_sync_at);
+        document.getElementById("pc-sync-status").innerHTML =
+          '<span class="dot ' + (syncInfo.online ? "dot-on" : "dot-off") + '"></span>' + esc(syncInfo.text);
+
+        const jobs = data.jobs || [];
+        document.getElementById("cnt-feed").textContent = jobs.filter(j => j.status === "new").length;
+        document.getElementById("cnt-saved").textContent = jobs.filter(j => j.status === "applied" || j.status === "saved").length;
+        document.getElementById("cnt-prop").textContent = (data.proposals || []).length;
+        document.getElementById("cnt-port").textContent = (data.portfolio_items || []).length;
+        renderList();
+      } catch (e) {
+        if (!state.token) showPairScreen();
+        else showToast(e.message);
+      }
+    }
+
+    function renderList() {
+      const box = document.getElementById("content-list");
+      const q = (document.getElementById("search-input").value || "").trim().toLowerCase();
+
+      if (state.tab === "feed" || state.tab === "saved") {
+        let items = (state.dashboard.jobs || []).filter(j =>
+          state.tab === "feed" ? j.status === "new" : (j.status === "applied" || j.status === "saved")
+        );
+        if (q) items = items.filter(j => (j.title + " " + j.country + " " + j.niche + " " + j.budget).toLowerCase().includes(q));
+        if (!items.length) {
+          box.innerHTML = '<div class="card meta" style="text-align:center;padding:28px;">No jobs in this view yet. Tap <strong>Scan PC</strong> or wait for your PC\\'s next auto-scan.</div>';
+          return;
+        }
+        box.innerHTML = items.map(j => {
+          const warns = Array.isArray(j.warnings) ? j.warnings.length : 0;
+          const atts = Array.isArray(j.attachments) ? j.attachments.length : 0;
+          return '<article class="card" onclick="openJob(\\'' + esc(j.job_id) + '\\')">' +
+            '<div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;">' +
+              '<span class="pill pill-blue">' + esc(j.posted_at || "Recent") + '</span>' +
+              '<div style="display:flex;gap:5px;">' +
+                (atts ? '<span class="pill">' + atts + ' file' + (atts > 1 ? 's' : '') + '</span>' : '') +
+                (warns ? '<span class="pill pill-warn">' + warns + ' warning' + (warns > 1 ? 's' : '') + '</span>' : '') +
+                (j.status === "applied" ? '<span class="pill pill-green">Applied</span>' : '') +
+              '</div>' +
+            '</div>' +
+            '<div class="card-title">' + esc(j.title) + '</div>' +
+            '<div class="meta">' + esc(j.budget || "Budget N/A") + ' &middot; ' + esc(j.country || "Unknown") + (j.connects != null ? ' &middot; ' + j.connects + ' Connects' : '') + '</div>' +
+            '<div class="card-foot" onclick="event.stopPropagation()">' +
+              '<span class="pill">' + esc(j.niche || "General") + '</span>' +
+              '<div style="display:flex;gap:6px;">' +
+                '<a class="btn btn-primary btn-sm" style="text-decoration:none;" href="' + esc(j.apply_url) + '" target="_blank" rel="noopener">Apply now</a>' +
+                '<button class="btn btn-ghost btn-sm" onclick="openJob(\\'' + esc(j.job_id) + '\\')">Inspect</button>' +
+              '</div>' +
+            '</div>' +
+          '</article>';
+        }).join("");
+        return;
+      }
+
+      if (state.tab === "proposals") {
+        let props = state.dashboard.proposals || [];
+        if (q) props = props.filter(p => (p.job_title + " " + p.status).toLowerCase().includes(q));
+        if (!props.length) {
+          box.innerHTML = '<div class="card meta" style="text-align:center;padding:28px;">No tracked proposals synced yet.</div>';
+          return;
+        }
+        const badgeCls = { sent: "pill", viewed: "pill pill-blue", message_received: "pill pill-green", hired: "pill pill-hired", declined: "pill pill-danger" };
+        const badgeLbl = { sent: "Sent", viewed: "Viewed by Client", message_received: "Message Received", hired: "Hired", declined: "Declined / Archived" };
+        box.innerHTML = props.map(p =>
+          '<article class="card">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
+              '<span class="' + (badgeCls[p.status] || "pill") + '">' + esc(badgeLbl[p.status] || p.status) + '</span>' +
+              '<span class="meta">' + esc((p.updated_at || "").slice(0, 16).replace("T", " ")) + '</span>' +
+            '</div>' +
+            '<div class="card-title">' + esc(p.job_title) + '</div>' +
+            (p.cover_letter_sent ? '<div class="meta" style="margin-top:6px;">' + esc(p.cover_letter_sent.slice(0, 160)) + '</div>' : '') +
+          '</article>'
+        ).join("");
+        return;
+      }
+
+      if (state.tab === "portfolio") {
+        let items = state.dashboard.portfolio_items || [];
+        if (q) items = items.filter(it => (it.title + " " + it.niche + " " + it.keywords).toLowerCase().includes(q));
+        if (!items.length) {
+          box.innerHTML = '<div class="card meta" style="text-align:center;padding:28px;">No portfolio items synced yet.</div>';
+          return;
+        }
+        box.innerHTML = items.map(it =>
+          '<article class="card">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">' +
+              '<span class="pill">' + esc(it.niche || "General") + '</span>' +
+              (it.is_ai_video ? '<span class="pill pill-danger">AI ONLY</span>' : '<span class="meta">' + esc(it.item_type) + '</span>') +
+            '</div>' +
+            '<div class="card-title">' + esc(it.title) + '</div>' +
+            '<div class="card-foot">' +
+              '<span class="meta" style="word-break:break-all;flex:1;">' + esc(it.url) + '</span>' +
+              '<a class="btn btn-outline btn-sm" style="text-decoration:none;" href="' + esc(it.url) + '" target="_blank" rel="noopener">Open</a>' +
+            '</div>' +
+          '</article>'
+        ).join("");
+      }
+    }
+
+    window.openJob = function(jobId) {
+      const job = (state.dashboard.jobs || []).find(j => j.job_id === jobId);
+      if (!job) return;
+      state.selectedJob = job;
+
+      document.getElementById("btn-d-apply").onclick = () => { window.open(job.apply_url, "_blank"); };
+      document.getElementById("btn-d-details").onclick = () => { window.open(job.details_url, "_blank"); };
+
+      const warns = Array.isArray(job.warnings) ? job.warnings : [];
+      const bullets = Array.isArray(job.bangla_summary) ? job.bangla_summary : [];
+      const atts = Array.isArray(job.attachments) ? job.attachments : [];
+      const screens = Array.isArray(job.screening_answers) ? job.screening_answers : [];
+
+      let html = '<div class="card">' +
+        '<div class="card-title" style="font-size:17px;">' + esc(job.title) + '</div>' +
+        '<div class="chips">' +
+          '<span class="pill pill-blue">' + esc(job.posted_at || "") + '</span>' +
+          '<span class="pill">' + esc(job.budget || "Budget N/A") + '</span>' +
+          '<span class="pill">' + esc(job.country || "Unknown") + '</span>' +
+          (job.connects != null ? '<span class="pill">' + job.connects + ' Connects</span>' : '') +
+        '</div>' +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px;">' +
+          '<button class="btn btn-primary btn-sm" onclick="sendJobAction(\\'mark_applied\\')">Mark Applied</button>' +
+          '<button class="btn btn-ghost btn-sm" onclick="sendJobAction(\\'save\\')">Save</button>' +
+          '<button class="btn btn-danger btn-sm" onclick="sendJobAction(\\'dismiss\\')">Dismiss</button>' +
+        '</div>' +
+      '</div>';
+
+      if (warns.length) {
+        html += '<div class="warn-box"><strong>Warnings</strong><ul style="padding-left:18px;margin-top:4px;">' +
+          warns.map(w => '<li>' + esc(stripWarn(w)) + '</li>').join("") + '</ul></div>';
+      }
+
+      html += '<div class="card"><div style="font-weight:700;margin-bottom:6px;">\\u0995\\u09be\\u099c: (Bangla Summary)</div>' +
+        '<ul class="bangla-list">' + (bullets.length ? bullets.map(b => '<li>' + esc(b) + '</li>').join("") : '<li class="meta">No summary.</li>') + '</ul>' +
+        (job.portfolio_note ? '<div class="note-box">' + esc(job.portfolio_note) + '</div>' : '') +
+      '</div>';
+
+      if (atts.length) {
+        html += '<div class="card"><div style="font-weight:700;margin-bottom:8px;">Client Attachments (' + atts.length + ')</div>' +
+          atts.map(a => '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);">' +
+            '<span style="font-size:13px;word-break:break-word;">' + esc(a.filename || "Attachment") + '</span>' +
+            (a.url ? '<a class="btn btn-outline btn-sm" style="text-decoration:none;" href="' + esc(a.url) + '" target="_blank" rel="noopener">Open</a>' : '') +
+          '</div>').join("") + '</div>';
+      }
+
+      html += '<div class="card">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
+          '<strong>Cover Letter</strong>' +
+          '<div style="display:flex;gap:6px;">' +
+            '<button class="btn btn-outline btn-sm" onclick="saveMobileLetter()">Save to PC</button>' +
+            '<button class="btn btn-primary btn-sm" onclick="copyText(document.getElementById(\\'m-cover-letter\\').value, \\'Cover letter copied!\\')">Copy</button>' +
+          '</div>' +
+        '</div>' +
+        '<textarea id="m-cover-letter" class="input">' + esc(job.cover_letter || "") + '</textarea>' +
+      '</div>';
+
+      if (screens.length) {
+        html += '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><strong>Screening Answers</strong>' +
+          '<button class="btn btn-outline btn-sm" onclick="copyText(state.selectedJob.screening_answers.join(\\'\\\\n\\\\n\\'), \\'Answers copied!\\')">Copy All</button></div>' +
+          screens.map(s => '<div style="padding:8px;background:var(--bg-surface);border-radius:8px;margin-bottom:6px;white-space:pre-wrap;font-size:13px;">' + esc(s) + '</div>').join("") +
+        '</div>';
+      }
+
+      document.getElementById("drawer-body").innerHTML = html;
+      document.getElementById("detail-drawer").classList.remove("hidden");
+    };
+
+    window.copyText = async function(text, msg) {
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast(msg || "Copied!");
+      } catch (e) {
+        const ta = document.createElement("textarea");
+        ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove();
+        showToast(msg || "Copied!");
+      }
+    };
+
+    window.sendJobAction = async function(actionType) {
+      if (!state.selectedJob) return;
+      try {
+        await api("/api/mobile/action", {
+          method: "POST",
+          body: JSON.stringify({ action_type: actionType, job_id: state.selectedJob.job_id, payload: {} }),
+        });
+        showToast("Synced action (" + actionType.replace("_", " ") + ") to cloud & PC queue.");
+        document.getElementById("detail-drawer").classList.add("hidden");
+        await loadDashboard();
+      } catch (e) { showToast(e.message); }
+    };
+
+    window.saveMobileLetter = async function() {
+      if (!state.selectedJob) return;
+      const cl = document.getElementById("m-cover-letter").value.trim();
+      try {
+        await api("/api/mobile/action", {
+          method: "POST",
+          body: JSON.stringify({ action_type: "save_cover_letter", job_id: state.selectedJob.job_id, payload: { cover_letter: cl } }),
+        });
+        state.selectedJob.cover_letter = cl;
+        showToast("Cover letter saved to cloud & queued for PC.");
+      } catch (e) { showToast(e.message); }
+    };
+
+    document.getElementById("btn-close-drawer").addEventListener("click", () => {
+      document.getElementById("detail-drawer").classList.add("hidden");
+    });
+    document.getElementById("btn-theme").addEventListener("click", () => {
+      const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      document.documentElement.dataset.theme = next;
+      try { localStorage.setItem("ash_cloud_theme", next); } catch(e){}
+    });
+    document.getElementById("btn-refresh").addEventListener("click", () => loadDashboard());
+    document.getElementById("btn-remote-scan").addEventListener("click", async () => {
+      try {
+        await api("/api/mobile/action", { method: "POST", body: JSON.stringify({ action_type: "request_scan", job_id: "", payload: {} }) });
+        showToast("Scan request queued for your Windows PC!");
+      } catch (e) { showToast(e.message); }
+    });
+    document.querySelectorAll(".tab-btn").forEach(b => b.addEventListener("click", () => {
+      state.tab = b.dataset.tab;
+      document.querySelectorAll(".tab-btn").forEach(x => x.classList.toggle("active", x.dataset.tab === state.tab));
+      renderList();
+    }));
+    document.getElementById("search-input").addEventListener("input", renderList);
+
+    document.getElementById("btn-web-pair").addEventListener("click", async () => {
+      const code = (document.getElementById("web-pair-input").value || "").trim().toUpperCase();
+      const err = document.getElementById("web-pair-err");
+      err.classList.add("hidden");
+      if (!code) { err.textContent = "Enter your Pairing Code."; err.classList.remove("hidden"); return; }
+      try {
+        const resp = await fetch("/api/pair/claim", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pairing_code: code }),
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.error || "Invalid Pairing Code");
+        state.token = data.mobile_token;
+        try { localStorage.setItem("ash_mobile_token", data.mobile_token); } catch(e){}
+        await loadDashboard();
+        showToast("Linked to your PC!");
+      } catch (e) {
+        err.textContent = e.message;
+        err.classList.remove("hidden");
+      }
+    });
+
+    (async function boot() {
+      state.token = getToken();
+      if (!state.token) {
+        // Also try HttpOnly cookie auth before falling back to pairing screen
+        try {
+          await loadDashboard();
+          return;
+        } catch (e) {
+          showPairScreen();
+          return;
+        }
+      }
+      await loadDashboard();
+    })();
+  </script>
+</body>
+</html>`;

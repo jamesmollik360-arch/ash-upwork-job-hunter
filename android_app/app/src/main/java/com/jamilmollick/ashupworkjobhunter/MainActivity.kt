@@ -34,6 +34,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 
 class MainActivity : AppCompatActivity() {
 
@@ -47,12 +51,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var splashOverlay: View
     private lateinit var txtSplashStatus: TextView
     private lateinit var txtSplashVersion: TextView
-    private lateinit var setupOverlay: View
+    private lateinit var pairingOverlay: View
     private lateinit var offlineOverlay: View
     private lateinit var txtOfflineDetail: TextView
 
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
-    private var currentServerHost: String = ""
     private var pageHadError: Boolean = false
 
     private val fileChooserLauncher =
@@ -77,7 +80,7 @@ class MainActivity : AppCompatActivity() {
         splashOverlay = findViewById(R.id.splashOverlay)
         txtSplashStatus = findViewById(R.id.txtSplashStatus)
         txtSplashVersion = findViewById(R.id.txtSplashVersion)
-        setupOverlay = findViewById(R.id.setupOverlay)
+        pairingOverlay = findViewById(R.id.pairingOverlay)
         offlineOverlay = findViewById(R.id.offlineOverlay)
         txtOfflineDetail = findViewById(R.id.txtOfflineDetail)
 
@@ -92,11 +95,10 @@ class MainActivity : AppCompatActivity() {
         // Silently check GitHub Releases for a newer APK on startup
         updater.checkForUpdate(silentIfUpToDate = true)
 
-        val savedUrl = prefs.serverUrl
-        if (savedUrl.isBlank()) {
-            showSetupScreen()
+        if (!prefs.isPaired()) {
+            showPairingScreen()
         } else {
-            connectToServer(savedUrl)
+            loadCloudDashboard()
         }
     }
 
@@ -115,14 +117,13 @@ class MainActivity : AppCompatActivity() {
     private fun configureWebView() {
         swipeRefresh.setColorSchemeColors(getColor(R.color.upwork_green))
         swipeRefresh.setOnRefreshListener {
-            if (prefs.serverUrl.isNotBlank()) {
+            if (prefs.isPaired()) {
                 pageHadError = false
                 webView.reload()
             } else {
                 swipeRefresh.isRefreshing = false
             }
         }
-        // Only enable pull-to-refresh when WebView is scrolled to top
         swipeRefresh.setOnChildScrollUpCallback { _, _ -> webView.scrollY > 0 }
 
         val cm = CookieManager.getInstance()
@@ -186,9 +187,8 @@ class MainActivity : AppCompatActivity() {
                 if (!pageHadError) {
                     splashOverlay.visibility = View.GONE
                     offlineOverlay.visibility = View.GONE
-                    setupOverlay.visibility = View.GONE
+                    pairingOverlay.visibility = View.GONE
                     btnNativeSettings.visibility = View.VISIBLE
-                    autoSubmitSavedPinIfNeeded()
                 }
             }
 
@@ -200,8 +200,8 @@ class MainActivity : AppCompatActivity() {
                 if (request?.isForMainFrame == true) {
                     pageHadError = true
                     swipeRefresh.isRefreshing = false
-                    val desc = error?.description?.toString() ?: "Unable to reach server"
-                    showOfflineScreen("PC Server Offline ($desc)\nTap to Retry.")
+                    val desc = error?.description?.toString() ?: "Unable to reach cloud hub"
+                    showOfflineScreen("Cloud Hub Unreachable ($desc)\nTap to Retry.")
                 }
             }
 
@@ -212,11 +212,10 @@ class MainActivity : AppCompatActivity() {
             ) {
                 if (request?.isForMainFrame == true) {
                     val code = errorResponse?.statusCode ?: 0
-                    // Cloudflare Tunnel returns 502/503/504/520..530 when the Windows PC is asleep
-                    if (code in 502..530) {
+                    if (code >= 500) {
                         pageHadError = true
                         swipeRefresh.isRefreshing = false
-                        showOfflineScreen("PC Server Offline (HTTP $code — Cloudflare Tunnel cannot reach your PC).\nTap to Retry.")
+                        showOfflineScreen("Cloud Hub temporarily unavailable (HTTP $code).\nTap to Retry.")
                     }
                 }
             }
@@ -230,11 +229,10 @@ class MainActivity : AppCompatActivity() {
             return true
         }
         val host = uri.host?.lowercase() ?: ""
-        // Stay inside WebView ONLY for our own PC server / Cloudflare Tunnel host
-        if (currentServerHost.isNotEmpty() && host == currentServerHost) {
+        if (host == AppPrefs.BASE_HOST) {
             return false
         }
-        // Open Upwork Apply / Details links, Drive/YouTube/Frame.io, and attachments in default browser or Upwork app
+        // Open Upwork Apply/Details links, Drive/YouTube/Frame.io, and attachments in default browser / Upwork app
         openExternally(uri)
         return true
     }
@@ -253,9 +251,7 @@ class MainActivity : AppCompatActivity() {
     private fun handleFileDownload(url: String, userAgent: String, contentDisposition: String, mimeType: String) {
         try {
             val uri = Uri.parse(url)
-            val host = uri.host?.lowercase() ?: ""
-            // External attachment hosts (Upwork/Drive) open cleanest via default browser/Upwork app
-            if (host != currentServerHost) {
+            if (uri.host?.lowercase() != AppPrefs.BASE_HOST) {
                 openExternally(uri)
                 return
             }
@@ -263,8 +259,6 @@ class MainActivity : AppCompatActivity() {
             val req = DownloadManager.Request(uri).apply {
                 setMimeType(mimeType)
                 addRequestHeader("User-Agent", userAgent)
-                val cookies = CookieManager.getInstance().getCookie(url)
-                if (!cookies.isNullOrBlank()) addRequestHeader("Cookie", cookies)
                 setTitle(fileName)
                 setDescription("Downloading from Ash Upwork Job Hunter")
                 setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
@@ -278,64 +272,87 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** If the user saved a Remote PIN in native settings, auto-unlock the PC PIN overlay seamlessly. */
-    private fun autoSubmitSavedPinIfNeeded() {
-        val pin = prefs.remotePin
-        if (pin.isBlank()) return
-        val safePin = pin.replace("\\", "\\\\").replace("'", "\\'")
-        val js = """
-            (function() {
-              try {
-                var ov = document.getElementById('pin-overlay');
-                var inp = document.getElementById('pin-unlock-input');
-                var form = document.getElementById('pin-unlock-form');
-                if (ov && !ov.classList.contains('hidden') && inp && form && !window.__ashAutoPinTried) {
-                  window.__ashAutoPinTried = true;
-                  inp.value = '$safePin';
-                  form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-                }
-              } catch (e) {}
-            })();
-        """.trimIndent()
-        webView.postDelayed({ webView.evaluateJavascript(js, null) }, 450)
-    }
-
     private fun bindControls() {
         btnNativeSettings.setOnClickListener { openSettingsSheet() }
 
-        // First-Run Setup Screen
-        val inputSetupUrl = findViewById<TextInputEditText>(R.id.inputSetupUrl)
-        val inputSetupPin = findViewById<TextInputEditText>(R.id.inputSetupPin)
-        val inputSetupNtfy = findViewById<TextInputEditText>(R.id.inputSetupNtfy)
-        val txtSetupError = findViewById<TextView>(R.id.txtSetupError)
+        val inputCode = findViewById<TextInputEditText>(R.id.inputPairingCode)
+        val txtErr = findViewById<TextView>(R.id.txtPairingError)
+        val btnLink = findViewById<MaterialButton>(R.id.btnLinkPc)
 
-        findViewById<MaterialButton>(R.id.btnSetupConnect).setOnClickListener {
-            val rawUrl = inputSetupUrl.text?.toString()?.trim() ?: ""
-            val normalized = AppPrefs.normalizeUrl(rawUrl)
-            if (normalized.isEmpty() || Uri.parse(normalized).host.isNullOrBlank()) {
-                txtSetupError.text = "Please enter a valid Cloudflare Tunnel URL (e.g. https://jobs.yourdomain.com)."
-                txtSetupError.visibility = View.VISIBLE
+        btnLink.setOnClickListener {
+            val code = inputCode.text?.toString()?.trim()?.uppercase() ?: ""
+            if (code.length < 6) {
+                txtErr.text = "Enter the Pairing Code from your Windows PC (e.g. ASH-4829-KX)."
+                txtErr.visibility = View.VISIBLE
                 return@setOnClickListener
             }
-            txtSetupError.visibility = View.GONE
-            prefs.serverUrl = normalized
-            prefs.remotePin = inputSetupPin.text?.toString() ?: ""
-            prefs.ntfyTopic = inputSetupNtfy.text?.toString() ?: ""
-            connectToServer(normalized)
-            syncNtfyInBackground()
+            txtErr.visibility = View.GONE
+            btnLink.isEnabled = false
+            btnLink.text = "Linking…"
+
+            scope.launch {
+                val res = withContext(Dispatchers.IO) { claimPairingCode(code) }
+                btnLink.isEnabled = true
+                btnLink.text = "Link to PC"
+
+                if (res.first != null) {
+                    val (token, userId, displayName) = res.first!!
+                    prefs.mobileToken = token
+                    prefs.userId = userId
+                    prefs.linkedPcName = displayName
+                    Toast.makeText(this@MainActivity, "Linked to $displayName!", Toast.LENGTH_SHORT).show()
+                    loadCloudDashboard()
+                } else {
+                    txtErr.text = res.second ?: "Invalid or expired Pairing Code."
+                    txtErr.visibility = View.VISIBLE
+                }
+            }
         }
 
-        // Offline Screen
         findViewById<MaterialButton>(R.id.btnRetryConnect).setOnClickListener {
-            val url = prefs.serverUrl
-            if (url.isNotBlank()) connectToServer(url) else showSetupScreen()
+            if (prefs.isPaired()) loadCloudDashboard() else showPairingScreen()
         }
         offlineOverlay.setOnClickListener {
-            val url = prefs.serverUrl
-            if (url.isNotBlank()) connectToServer(url)
+            if (prefs.isPaired()) loadCloudDashboard()
         }
-        findViewById<MaterialButton>(R.id.btnOfflineChangeUrl).setOnClickListener {
-            openSettingsSheet()
+        findViewById<MaterialButton>(R.id.btnOfflineSwitchPc).setOnClickListener {
+            unlinkAndShowPairing()
+        }
+    }
+
+    private fun claimPairingCode(code: String): Pair<Triple<String, String, String>?, String?> {
+        return try {
+            val conn = (URL("${AppPrefs.BASE_URL}/api/pair/claim").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 12_000
+                readTimeout = 12_000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", "AshUpworkJobHunter-Android/${BuildConfig.VERSION_NAME}")
+            }
+            val payload = JSONObject().put("pairing_code", code).toString()
+            conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+
+            val status = conn.responseCode
+            val stream = if (status in 200..299) conn.inputStream else conn.errorStream
+            val body = stream?.bufferedReader()?.use { it.readText() } ?: "{}"
+            val json = JSONObject(body)
+
+            if (status in 200..299) {
+                val token = json.optString("mobile_token", "")
+                val userId = json.optString("user_id", "")
+                val pcName = json.optString("display_name", "Windows PC")
+                if (token.isNotBlank()) {
+                    Pair(Triple(token, userId, pcName), null)
+                } else {
+                    Pair(null, "Server did not return a mobile token.")
+                }
+            } else {
+                Pair(null, json.optString("error", "Pairing failed (HTTP $status)."))
+            }
+        } catch (e: Exception) {
+            Pair(null, "Could not connect to Cloud Hub: ${e.message}")
         }
     }
 
@@ -347,26 +364,30 @@ class MainActivity : AppCompatActivity() {
         view.findViewById<TextView>(R.id.txtSheetVersion).text =
             "Ash Upwork Job Hunter · v${BuildConfig.VERSION_NAME} · BY JAMIL MOLLICK"
 
-        val inpUrl = view.findViewById<TextInputEditText>(R.id.inputSheetUrl)
-        val inpPin = view.findViewById<TextInputEditText>(R.id.inputSheetPin)
-        val inpNtfy = view.findViewById<TextInputEditText>(R.id.inputSheetNtfy)
+        val pcName = prefs.linkedPcName.ifBlank { "Windows PC" }
+        val shortUid = if (prefs.userId.length >= 8) prefs.userId.take(8) else prefs.userId
+        view.findViewById<TextView>(R.id.txtLinkedPcStatus).text = "Linked to $pcName"
+        view.findViewById<TextView>(R.id.txtLinkedUserId).text =
+            "Account ID: ${shortUid.ifBlank { "Paired" }} · ${AppPrefs.BASE_HOST}"
 
-        inpUrl.setText(prefs.serverUrl)
-        inpPin.setText(prefs.remotePin)
+        val inpNtfy = view.findViewById<TextInputEditText>(R.id.inputSheetNtfy)
         inpNtfy.setText(prefs.ntfyTopic)
 
-        view.findViewById<MaterialButton>(R.id.btnSheetSave).setOnClickListener {
-            val normalized = AppPrefs.normalizeUrl(inpUrl.text?.toString() ?: "")
-            if (normalized.isEmpty() || Uri.parse(normalized).host.isNullOrBlank()) {
-                Toast.makeText(this, "Enter a valid Server URL.", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            prefs.serverUrl = normalized
-            prefs.remotePin = inpPin.text?.toString() ?: ""
-            prefs.ntfyTopic = inpNtfy.text?.toString() ?: ""
+        view.findViewById<MaterialButton>(R.id.btnSheetUnlink).setOnClickListener {
             sheet.dismiss()
-            connectToServer(normalized)
-            syncNtfyInBackground()
+            unlinkAndShowPairing()
+        }
+
+        view.findViewById<MaterialButton>(R.id.btnSheetSaveNtfy).setOnClickListener {
+            prefs.ntfyTopic = inpNtfy.text?.toString() ?: ""
+            Toast.makeText(this, "ntfy.sh topic saved.", Toast.LENGTH_SHORT).show()
+            sheet.dismiss()
+        }
+
+        view.findViewById<MaterialButton>(R.id.btnSheetOpenNtfy).setOnClickListener {
+            val topic = inpNtfy.text?.toString()?.trim() ?: prefs.ntfyTopic
+            if (topic.isNotBlank()) prefs.ntfyTopic = topic
+            NtfyHelper.openNtfyTopic(this, topic)
         }
 
         view.findViewById<MaterialButton>(R.id.btnSheetCheckUpdate).setOnClickListener {
@@ -375,60 +396,61 @@ class MainActivity : AppCompatActivity() {
             updater.checkForUpdate(silentIfUpToDate = false)
         }
 
-        view.findViewById<MaterialButton>(R.id.btnSheetOpenNtfy).setOnClickListener {
-            val topic = inpNtfy.text?.toString()?.trim() ?: prefs.ntfyTopic
-            if (topic.isNotBlank()) {
-                prefs.ntfyTopic = topic
-                syncNtfyInBackground()
-            }
-            NtfyHelper.openNtfyTopic(this, topic)
-        }
-
         sheet.show()
     }
 
-    private fun syncNtfyInBackground() {
-        val url = prefs.serverUrl
-        val topic = prefs.ntfyTopic
-        if (url.isBlank()) return
-        scope.launch {
-            withContext(Dispatchers.IO) {
-                val cookies = CookieManager.getInstance().getCookie(url)
-                NtfyHelper.syncTopicToPcServer(url, topic, cookies)
-            }
-        }
+    private fun unlinkAndShowPairing() {
+        prefs.clearPairing()
+        CookieManager.getInstance().removeAllCookies(null)
+        CookieManager.getInstance().flush()
+        webView.evaluateJavascript("try{localStorage.removeItem('ash_mobile_token');}catch(e){}", null)
+        webView.clearCache(true)
+        findViewById<TextInputEditText>(R.id.inputPairingCode).setText("")
+        showPairingScreen()
+        Toast.makeText(this, "Unlinked. Enter a Pairing Code to connect another PC.", Toast.LENGTH_SHORT).show()
     }
 
-    private fun showSetupScreen() {
+    private fun showPairingScreen() {
         splashOverlay.visibility = View.GONE
         offlineOverlay.visibility = View.GONE
         btnNativeSettings.visibility = View.GONE
-        setupOverlay.visibility = View.VISIBLE
+        pairingOverlay.visibility = View.VISIBLE
     }
 
     private fun showOfflineScreen(detail: String) {
         splashOverlay.visibility = View.GONE
-        setupOverlay.visibility = View.GONE
+        pairingOverlay.visibility = View.GONE
         btnNativeSettings.visibility = View.VISIBLE
         txtOfflineDetail.text = detail
         offlineOverlay.visibility = View.VISIBLE
     }
 
-    private fun connectToServer(url: String) {
-        val parsed = Uri.parse(url)
-        currentServerHost = parsed.host?.lowercase() ?: ""
+    private fun loadCloudDashboard() {
+        val token = prefs.mobileToken
+        if (token.isBlank()) {
+            showPairingScreen()
+            return
+        }
         pageHadError = false
-        setupOverlay.visibility = View.GONE
+        pairingOverlay.visibility = View.GONE
         offlineOverlay.visibility = View.GONE
-        txtSplashStatus.text = "Connecting to ${currentServerHost.ifBlank { "PC Server" }}…"
+        txtSplashStatus.text = "Syncing with ${AppPrefs.BASE_HOST}…"
         splashOverlay.visibility = View.VISIBLE
-        webView.loadUrl(url)
+
+        // Inject mobile_token via both Secure Cookie and query handoff into localStorage
+        val encoded = URLEncoder.encode(token, "UTF-8")
+        CookieManager.getInstance().setCookie(
+            AppPrefs.BASE_URL,
+            "ash_mobile_token=$encoded; Path=/; Secure; SameSite=Lax; Max-Age=31536000"
+        )
+        CookieManager.getInstance().flush()
+        webView.loadUrl("${AppPrefs.BASE_URL}/?token=$encoded")
     }
 
     private fun setupBackNavigation() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (webView.canGoBack() && offlineOverlay.visibility != View.VISIBLE && setupOverlay.visibility != View.VISIBLE) {
+                if (webView.canGoBack() && offlineOverlay.visibility != View.VISIBLE && pairingOverlay.visibility != View.VISIBLE) {
                     webView.goBack()
                 } else {
                     isEnabled = false

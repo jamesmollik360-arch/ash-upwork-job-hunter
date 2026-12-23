@@ -86,6 +86,7 @@ from backend.notifications import (
 from backend.paths import get_assets_dir, get_frontend_dir, get_user_data_dir
 from backend.scheduler import ScanOrchestrator
 from backend.sync_service import Phase2SyncService
+from backend.cloud_sync import CloudSyncManager
 from backend.training_engine import (
     extract_urls_from_text,
     infer_job_keywords,
@@ -140,11 +141,20 @@ def broadcast_event(event_type: str, payload: dict[str, Any]) -> None:
 
 
 mcp_manager = UpworkMcpManager(on_status_change=lambda st: broadcast_event("mcp_status", st))
-sync_service = Phase2SyncService(mcp_manager=mcp_manager, broadcast_event=broadcast_event)
+cloud_sync_manager = CloudSyncManager(broadcast_event=broadcast_event)
+sync_service = Phase2SyncService(
+    mcp_manager=mcp_manager,
+    broadcast_event=broadcast_event,
+    cloud_sync=cloud_sync_manager,
+)
 orchestrator = ScanOrchestrator(
     mcp_manager=mcp_manager,
     broadcast_event=broadcast_event,
     sync_service=sync_service,
+    cloud_sync=cloud_sync_manager,
+)
+cloud_sync_manager.set_request_scan_callback(
+    lambda: asyncio.create_task(orchestrator.run_scan(mode="manual"))
 )
 _CONNECT_TASK: Optional[asyncio.Task[Any]] = None
 
@@ -155,6 +165,8 @@ async def lifespan(_app: FastAPI):
     _MAIN_LOOP = asyncio.get_running_loop()
     init_db()
     orchestrator.start()
+    # Auto-register with shared Cloud Hub on first run & push initial snapshot
+    asyncio.create_task(_startup_cloud_sync())
     # Silently reconnect on launch ONLY if mcp-remote already has cached auth or custom stdio is set
     cfg = load_config()
     if (cfg.mcp.transport == "mcp_remote" and has_cached_mcp_remote_auth()) or (
@@ -164,6 +176,14 @@ async def lifespan(_app: FastAPI):
     yield
     orchestrator.stop()
     await mcp_manager.disconnect()
+
+
+async def _startup_cloud_sync() -> None:
+    try:
+        await cloud_sync_manager.ensure_registered()
+        await cloud_sync_manager.sync_now(full_snapshot=True)
+    except Exception:
+        pass
 
 
 async def _silent_startup_connect() -> None:
@@ -459,6 +479,7 @@ async def get_state():
         "mcp_config": cfg.mcp.model_dump(),
         "scheduler": orchestrator.get_scheduler_state(),
         "sync_state": sync_service.get_sync_state(),
+        "cloud_sync": cloud_sync_manager.get_status(),
         "usage": get_usage_summary(),
         "preferences": {
             "windows_notifications_enabled": cfg.windows_notifications_enabled,
@@ -554,6 +575,7 @@ async def api_patch_job(job_id: str, body: JobPatchPayload):
             or updated
         )
     broadcast_event("job_updated", {"job": updated, "usage": get_usage_summary()})
+    cloud_sync_manager.trigger_push_async(full_snapshot=True)
     return updated
 
 
@@ -589,6 +611,7 @@ async def api_regenerate_job(job_id: str, body: RegeneratePayload):
     )
     usage_summary = get_usage_summary()
     broadcast_event("job_updated", {"job": updated, "usage": usage_summary})
+    cloud_sync_manager.trigger_push_async(full_snapshot=True)
     return {"job": updated, "usage": usage_summary}
 
 
@@ -1110,6 +1133,7 @@ async def api_save_and_train(job_id: str, body: SaveAndTrainPayload):
     )
     usage_summary = get_usage_summary()
     broadcast_event("job_updated", {"job": updated_job, "usage": usage_summary})
+    cloud_sync_manager.trigger_push_async(full_snapshot=True)
     return {
         "job": updated_job,
         "example": example,
@@ -1268,6 +1292,43 @@ async def api_run_daily_sync():
 @app.get("/api/sync/state")
 async def api_get_sync_state():
     return sync_service.get_sync_state()
+
+
+# ---------------- v1.3.0: Shared Cloud Hub & Mobile Companion Pairing ----------------
+
+class CloudTogglePayload(BaseModel):
+    enabled: bool
+
+
+@app.get("/api/cloud/status")
+async def api_cloud_status():
+    return cloud_sync_manager.get_status()
+
+
+@app.post("/api/cloud/register")
+async def api_cloud_register():
+    return await cloud_sync_manager.ensure_registered(force_register=False)
+
+
+@app.post("/api/cloud/regenerate-code")
+async def api_cloud_regenerate_code():
+    try:
+        return await cloud_sync_manager.regenerate_pairing_code()
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.post("/api/cloud/sync-now")
+async def api_cloud_sync_now():
+    return await cloud_sync_manager.sync_now(full_snapshot=True)
+
+
+@app.post("/api/cloud/toggle")
+async def api_cloud_toggle(body: CloudTogglePayload):
+    st = cloud_sync_manager.set_enabled(body.enabled)
+    if body.enabled:
+        asyncio.create_task(cloud_sync_manager.sync_now(full_snapshot=True))
+    return st
 
 
 @app.post("/api/training/style-rules")

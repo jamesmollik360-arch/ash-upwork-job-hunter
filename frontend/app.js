@@ -280,12 +280,13 @@ async function bootstrapData() {
   renderMcpStatus(data.mcp);
   renderSchedulerState(data.scheduler);
   renderSyncState(data.sync_state);
+  renderCloudSyncState(data.cloud_sync);
   renderUsage(data.usage);
 
   document.getElementById("stat-active-model").textContent = data.gemini_model || "--";
   document.getElementById("settings-data-dir").textContent = data.data_dir || "%APPDATA%\\AshUpworkJobHunter\\";
 
-  const verText = `v${data.app_version || "1.2.0"}`;
+  const verText = `v${data.app_version || "1.3.0"}`;
   const v1 = document.getElementById("stat-app-version");
   const v2 = document.getElementById("settings-app-version");
   if (v1) v1.textContent = verText;
@@ -359,6 +360,16 @@ function connectSSE() {
       await loadJobs("feed");
       selectJob(payload.job_id, true);
     }
+  });
+  es.addEventListener("cloud_sync_state", (e) => {
+    renderCloudSyncState(JSON.parse(e.data));
+  });
+  es.addEventListener("cloud_actions_applied", (e) => {
+    const payload = JSON.parse(e.data);
+    if (payload.usage) renderUsage(payload.usage);
+    if (state.activeTab === "feed") loadJobs("feed");
+    else if (state.activeTab === "proposals") loadProposals();
+    showToast(`Applied ${payload.count || 1} action(s) from your Android phone.`);
   });
   es.addEventListener("sync_progress", (e) => {
     const payload = JSON.parse(e.data);
@@ -461,6 +472,50 @@ function renderMcpCapabilities(caps) {
         `<span class="tag ${ok ? "tag-applied" : ""}">${ok ? SVG_ICONS.check : ""} ${escapeHtml(lbl)}${ok ? "" : " (N/A)"}</span>`
     )
     .join("");
+}
+
+function renderCloudSyncState(cs) {
+  if (!cs) return;
+  state.cloudSync = cs;
+  const codeEl = document.getElementById("cloud-pairing-code");
+  const dot = document.getElementById("cloud-sync-dot");
+  const statusEl = document.getElementById("cloud-sync-status-text");
+  const metaEl = document.getElementById("cloud-sync-meta-text");
+  const toggleEl = document.getElementById("pref-cloud-sync-enabled");
+  const syncBtn = document.getElementById("btn-cloud-sync-now");
+
+  if (codeEl) {
+    codeEl.textContent = cs.pairing_code || (cs.registered ? "Paired (Click Generate New)" : "Not Registered");
+  }
+  if (toggleEl) toggleEl.checked = cs.enabled !== false;
+  if (syncBtn) syncBtn.disabled = !!cs.is_syncing;
+
+  if (dot && statusEl && metaEl) {
+    if (!cs.enabled) {
+      dot.className = "status-dot dot-disconnected";
+      statusEl.textContent = "Cloud Sync Paused";
+      metaEl.textContent = "Enable toggle below to resume syncing with Android";
+    } else if (cs.is_syncing) {
+      dot.className = "status-dot dot-connecting";
+      statusEl.textContent = "Syncing with jobs.diginovatech.com...";
+      metaEl.textContent = "Pushing jobs & checking mobile actions";
+    } else if (cs.last_error) {
+      dot.className = "status-dot dot-error";
+      statusEl.textContent = "Cloud Sync Waiting";
+      metaEl.textContent = cs.last_error;
+    } else if (cs.last_sync_seconds_ago != null) {
+      dot.className = "status-dot dot-connected";
+      const s = cs.last_sync_seconds_ago;
+      const ago = s < 60 ? `${s}s ago` : `${Math.floor(s / 60)}m ago`;
+      statusEl.textContent = `Synced ${ago}`;
+      const c = cs.last_counts || {};
+      metaEl.textContent = `${c.jobs ?? 0} jobs · ${c.proposals ?? 0} proposals · ${c.portfolio ?? 0} portfolio synced`;
+    } else {
+      dot.className = "status-dot dot-disconnected";
+      statusEl.textContent = cs.registered ? "Ready to sync" : "Connecting to Cloud Hub...";
+      metaEl.textContent = "Polls mobile actions every 60 seconds";
+    }
+  }
 }
 
 function renderSyncState(syncState) {
@@ -1719,6 +1774,9 @@ async function loadSettings() {
   document.getElementById("pin-lock-local").checked = !!s.lock_local_window;
   document.getElementById("pin-new-value").value = "";
   document.getElementById("settings-data-dir").textContent = s.data_dir || "";
+  try {
+    renderCloudSyncState(await apiFetch("/api/cloud/status"));
+  } catch (_e) {}
 }
 
 function getSelectedSettingsModel() {
@@ -2055,6 +2113,41 @@ function bindUIEvents() {
 
   document.querySelectorAll(".theme-seg-btn").forEach((btn) => {
     btn.addEventListener("click", () => setAndSaveTheme(btn.dataset.themeValue));
+  });
+
+  document.getElementById("btn-copy-pairing-code").addEventListener("click", () => {
+    const code = (state.cloudSync?.pairing_code || "").trim();
+    if (!code) {
+      showToast("Click Generate New Code first.");
+      return;
+    }
+    copyToClipboard(code, `Pairing code ${code} copied!`);
+  });
+  document.getElementById("btn-regen-pairing-code").addEventListener("click", async () => {
+    const btn = document.getElementById("btn-regen-pairing-code");
+    btn.disabled = true;
+    try {
+      const st = await apiFetch("/api/cloud/regenerate-code", { method: "POST" });
+      renderCloudSyncState(st);
+      showToast(`New Pairing Code generated: ${st.pairing_code || ""}`);
+    } catch (e) {
+      showToast(`Could not generate code: ${e.message}`, 4500);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  document.getElementById("btn-cloud-sync-now").addEventListener("click", async () => {
+    const st = await apiFetch("/api/cloud/sync-now", { method: "POST" });
+    renderCloudSyncState(st);
+    showToast(st.last_error ? `Sync note: ${st.last_error}` : "Synced with Cloud Hub!");
+  });
+  document.getElementById("pref-cloud-sync-enabled").addEventListener("change", async (e) => {
+    const st = await apiFetch("/api/cloud/toggle", {
+      method: "POST",
+      body: JSON.stringify({ enabled: e.target.checked }),
+    });
+    renderCloudSyncState(st);
+    showToast(st.enabled ? "Cloud Sync enabled." : "Cloud Sync paused.");
   });
 
   document.getElementById("btn-test-sound").addEventListener("click", async () => {

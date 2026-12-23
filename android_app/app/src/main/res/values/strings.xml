@@ -2,9 +2,9 @@
 <resources>
     <string name="app_name">Ash Upwork Job Hunter</string>
     <string name="app_subtitle">BY JAMIL MOLLICK</string>
-    <string name="splash_connecting">Connecting to PC Server…</string>
-    <string name="setup_title">Connect to Your PC Server</string>
-    <string name="setup_desc">Enter your Cloudflare Tunnel URL pointing to Ash Upwork Job Hunter on your Windows PC.</string>
-    <string name="offline_title">PC Server Offline</string>
-    <string name="offline_subtitle">Tap to Retry — Make sure Ash Upwork Job Hunter and Cloudflare Tunnel are running on your Windows PC.</string>
+    <string name="splash_connecting">Connecting to Ash Cloud Sync…</string>
+    <string name="pair_title">Link to Your Windows PC</string>
+    <string name="pair_desc">Open Ash Upwork Job Hunter on your PC → Settings → Mobile Companion Pairing and enter your Pairing Code once.</string>
+    <string name="offline_title">Cloud Hub Unreachable</string>
+    <string name="offline_subtitle">Tap to Retry — Check your internet connection.</string>
 </resources>

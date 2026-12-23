@@ -99,6 +99,11 @@ class AppConfig(BaseModel):
     remote_pin_hash: str = ""
     remote_pin_salt: str = ""
     lock_local_window: bool = False
+    cloud_sync_enabled: bool = True
+    cloud_user_id: str = ""
+    cloud_pc_token: str = ""
+    cloud_pairing_code: str = ""
+    cloud_pairing_expires_at: str = ""
     last_connects_balance: Optional[int] = None
 
 

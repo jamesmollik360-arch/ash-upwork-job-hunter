@@ -10,7 +10,7 @@ val appVersionName: String = (project.findProperty("appVersion") as String?)
     ?.trim()
     ?.removePrefix("v")
     ?.takeIf { it.isNotEmpty() }
-    ?: "1.2.0"
+    ?: "1.3.0"
 
 val appVersionCode: Int = (project.findProperty("appVersionCode") as String?)
     ?.toIntOrNull()

@@ -5,16 +5,22 @@ import android.content.Context
 class AppPrefs(context: Context) {
     private val prefs = context.getSharedPreferences("ash_upwork_companion_prefs", Context.MODE_PRIVATE)
 
-    var serverUrl: String
-        get() = prefs.getString(KEY_SERVER_URL, "")?.trim() ?: ""
+    var mobileToken: String
+        get() = prefs.getString(KEY_MOBILE_TOKEN, "")?.trim() ?: ""
         set(value) {
-            prefs.edit().putString(KEY_SERVER_URL, normalizeUrl(value)).apply()
+            prefs.edit().putString(KEY_MOBILE_TOKEN, value.trim()).apply()
         }
 
-    var remotePin: String
-        get() = prefs.getString(KEY_REMOTE_PIN, "")?.trim() ?: ""
+    var userId: String
+        get() = prefs.getString(KEY_USER_ID, "")?.trim() ?: ""
         set(value) {
-            prefs.edit().putString(KEY_REMOTE_PIN, value.trim()).apply()
+            prefs.edit().putString(KEY_USER_ID, value.trim()).apply()
+        }
+
+    var linkedPcName: String
+        get() = prefs.getString(KEY_PC_NAME, "")?.trim() ?: ""
+        set(value) {
+            prefs.edit().putString(KEY_PC_NAME, value.trim()).apply()
         }
 
     var ntfyTopic: String
@@ -23,19 +29,24 @@ class AppPrefs(context: Context) {
             prefs.edit().putString(KEY_NTFY_TOPIC, sanitizeTopic(value)).apply()
         }
 
-    companion object {
-        private const val KEY_SERVER_URL = "server_url"
-        private const val KEY_REMOTE_PIN = "remote_pin"
-        private const val KEY_NTFY_TOPIC = "ntfy_topic"
+    fun isPaired(): Boolean = mobileToken.isNotBlank()
 
-        fun normalizeUrl(raw: String): String {
-            var u = raw.trim()
-            if (u.isEmpty()) return ""
-            if (!u.startsWith("http://", ignoreCase = true) && !u.startsWith("https://", ignoreCase = true)) {
-                u = "https://$u"
-            }
-            return u.trimEnd('/')
-        }
+    fun clearPairing() {
+        prefs.edit()
+            .remove(KEY_MOBILE_TOKEN)
+            .remove(KEY_USER_ID)
+            .remove(KEY_PC_NAME)
+            .apply()
+    }
+
+    companion object {
+        const val BASE_URL = "https://jobs.diginovatech.com"
+        const val BASE_HOST = "jobs.diginovatech.com"
+
+        private const val KEY_MOBILE_TOKEN = "mobile_token"
+        private const val KEY_USER_ID = "user_id"
+        private const val KEY_PC_NAME = "linked_pc_name"
+        private const val KEY_NTFY_TOPIC = "ntfy_topic"
 
         fun sanitizeTopic(raw: String): String {
             return raw.trim()
