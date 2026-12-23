@@ -164,6 +164,33 @@ orchestrator = ScanOrchestrator(
     sync_service=sync_service,
     cloud_sync=cloud_sync_manager,
 )
+def _provide_pc_cloud_status() -> dict[str, Any]:
+    sch = orchestrator.get_scheduler_state()
+    usage = get_usage_summary()
+    return {
+        "scanner_paused": bool(sch.get("paused")),
+        "scan_in_progress": bool(sch.get("is_scanning")),
+        "next_scan_at": str(sch.get("next_run_utc") or ""),
+        "today_api_cost": float(usage.get("today_cost_usd") or 0.0),
+    }
+
+
+def _handle_remote_scanner_control(action_type: str, payload: dict[str, Any]) -> None:
+    if action_type == "pause_scanner":
+        orchestrator.set_paused(True, notify_cloud=False)
+    elif action_type == "resume_scanner":
+        paused_mins = orchestrator.get_paused_minutes()
+        orchestrator.set_paused(False, notify_cloud=False)
+        if payload.get("run_immediately", True) and not orchestrator.get_scheduler_state().get("is_scanning"):
+            mode = "backfill" if paused_mins >= 60.0 else "manual"
+            asyncio.create_task(orchestrator.run_scan(mode=mode))
+    elif action_type in ("scan_now", "request_scan"):
+        if not orchestrator.get_scheduler_state().get("is_scanning"):
+            asyncio.create_task(orchestrator.run_scan(mode="manual"))
+
+
+cloud_sync_manager.set_status_provider(_provide_pc_cloud_status)
+cloud_sync_manager.set_scanner_control_callback(_handle_remote_scanner_control)
 cloud_sync_manager.set_request_scan_callback(
     lambda: asyncio.create_task(orchestrator.run_scan(mode="manual"))
 )

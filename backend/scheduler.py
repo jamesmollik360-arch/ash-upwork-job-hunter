@@ -13,6 +13,7 @@ Pipeline Flow:
 from __future__ import annotations
 
 import asyncio
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Optional
 
@@ -68,10 +69,11 @@ class ScanOrchestrator:
         self._scan_message = "Idle"
         self._last_scan_at_bd = ""
         self._last_scan_summary: dict[str, Any] = {}
+        self._paused_at_epoch: float = time.time() if load_config().scheduler_paused else 0.0
         self._job_id = "nova_recurring_scan"
         self._proposal_poll_job_id = "phase2_proposal_poll_15m"
         self._daily_sync_job_id = "phase2_daily_sync_24h"
-        self._cloud_poll_job_id = "v130_cloud_sync_poll_60s"
+        self._cloud_poll_job_id = "v140_cloud_heartbeat_30s"
 
     def start(self) -> None:
         cfg = load_config()
@@ -108,15 +110,15 @@ class ScanOrchestrator:
                     next_run_time=datetime.now(timezone.utc) + timedelta(hours=24),
                 )
             if self.cloud_sync is not None:
-                # v1.3.0: 60-second lightweight Cloud Hub poll for mobile remote_actions
+                # Decoupled 30-second Cloud Hub heartbeat & remote action poll (runs even when scanner is PAUSED)
                 self.scheduler.add_job(
                     self._cloud_poll_tick,
-                    trigger=IntervalTrigger(seconds=60),
+                    trigger=IntervalTrigger(seconds=30),
                     id=self._cloud_poll_job_id,
                     replace_existing=True,
                     max_instances=1,
                     coalesce=True,
-                    next_run_time=datetime.now(timezone.utc) + timedelta(seconds=15),
+                    next_run_time=datetime.now(timezone.utc) + timedelta(seconds=10),
                 )
             self.scheduler.start()
             if cfg.scheduler_paused:
@@ -124,7 +126,7 @@ class ScanOrchestrator:
 
     async def _cloud_poll_tick(self) -> None:
         if self.cloud_sync is not None:
-            await self.cloud_sync.sync_now(full_snapshot=False)
+            await self.cloud_sync.heartbeat()
 
     async def _proposal_poll_tick(self) -> None:
         if self.sync_service is not None:
@@ -159,10 +161,16 @@ class ScanOrchestrator:
             "last_scan_summary": self._last_scan_summary,
         }
 
-    def set_paused(self, paused: bool) -> dict[str, Any]:
+    def get_paused_minutes(self) -> float:
+        if self._paused_at_epoch <= 0:
+            return 0.0
+        return max(0.0, (time.time() - self._paused_at_epoch) / 60.0)
+
+    def set_paused(self, paused: bool, notify_cloud: bool = True) -> dict[str, Any]:
         cfg = load_config()
         cfg.scheduler_paused = paused
         save_config(cfg)
+        self._paused_at_epoch = time.time() if paused else 0.0
         if self.scheduler.running and self.scheduler.get_job(self._job_id):
             if paused:
                 self.scheduler.pause_job(self._job_id)
@@ -174,6 +182,8 @@ class ScanOrchestrator:
                 )
         state = self.get_scheduler_state()
         self.broadcast("scheduler_state", state)
+        if notify_cloud and self.cloud_sync is not None:
+            self.cloud_sync.trigger_heartbeat_async()
         return state
 
     def reset_countdown(self) -> None:
@@ -215,6 +225,8 @@ class ScanOrchestrator:
                 else ("Running demo test batch..." if mode == "demo" else "Scanning Upwork (video & editor)...")
             )
             self.broadcast("scheduler_state", self.get_scheduler_state())
+            if self.cloud_sync is not None:
+                self.cloud_sync.trigger_heartbeat_async()
 
             stats: dict[str, Any] = {
                 "mode": mode,

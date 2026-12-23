@@ -110,9 +110,64 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
       font-size: 12px; color: var(--text-secondary);
     }
-    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; flex-shrink: 0; }
     .dot-on { background: var(--green); }
     .dot-off { background: #df7a00; }
+    .dot-pulse { background: var(--green); animation: ashPulse 1.3s ease-in-out infinite; }
+    @keyframes ashPulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(1.25); }
+    }
+    .scanner-bar {
+      background: #141916;
+      color: #f4f7f4;
+      border-bottom: 1px solid #263129;
+      padding: 9px 14px;
+      display: flex; flex-direction: column; gap: 7px;
+    }
+    .scanner-bar-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    }
+    .scanner-pills {
+      display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+    }
+    .scanner-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 12px; font-weight: 500; color: #e2eae2;
+      white-space: nowrap;
+    }
+    .scanner-pill strong { color: #ffffff; font-weight: 700; }
+    .scanner-pill-paused {
+      background: rgba(250, 204, 21, 0.14);
+      border-color: rgba(250, 204, 21, 0.42);
+      color: #fde68a;
+    }
+    .scanner-pill-paused strong { color: #facc15; }
+    .scanner-pill-offline {
+      background: rgba(255,255,255,0.05);
+      border-color: rgba(255,255,255,0.12);
+      color: #a3b1a6;
+    }
+    .scanner-controls {
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    }
+    .btn-dark-ghost {
+      background: rgba(255,255,255,0.09);
+      border-color: rgba(255,255,255,0.2);
+      color: #f4f7f4;
+    }
+    .scanner-offline-note {
+      font-size: 11.5px;
+      color: #fde68a;
+      background: rgba(250, 204, 21, 0.1);
+      border: 1px solid rgba(250, 204, 21, 0.28);
+      border-radius: 8px;
+      padding: 5px 9px;
+    }
     .tabs {
       display: flex; gap: 6px; padding: 10px 14px;
       background: var(--bg-surface); border-bottom: 1px solid var(--border);
@@ -229,13 +284,18 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
       </div>
       <div class="top-actions">
         <button id="btn-theme" class="btn btn-ghost btn-sm" title="Toggle Dark/Light">Theme</button>
-        <button id="btn-remote-scan" class="btn btn-primary btn-sm">Scan PC</button>
+        <button id="btn-refresh" class="btn btn-ghost btn-sm" title="Refresh Dashboard">Refresh</button>
       </div>
     </header>
 
-    <div class="sync-strip">
-      <span id="pc-sync-status"><span class="dot dot-off"></span>Loading cloud sync...</span>
-      <button id="btn-refresh" class="btn btn-ghost btn-sm" style="padding:3px 10px;">Refresh</button>
+    <div class="scanner-bar" id="scanner-control-bar">
+      <div class="scanner-bar-row">
+        <div class="scanner-pills" id="scanner-status-pills">
+          <span class="scanner-pill"><span class="dot dot-off"></span>Loading PC status...</span>
+        </div>
+        <div class="scanner-controls" id="scanner-action-btns"></div>
+      </div>
+      <div id="scanner-offline-note" class="scanner-offline-note hidden"></div>
     </div>
 
     <div class="tabs">
@@ -280,13 +340,20 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
       tab: "feed",
       rejectStageFilter: "all",
       pcOnline: false,
+      pcStatus: { online: false, scanner_paused: false, scan_in_progress: false, next_scan_at: "", today_api_cost: 0, last_pc_sync_at: "" },
+      pendingScannerAction: null,
+      autoPollTimer: null,
+      autoPollUntilMs: 0,
+      countdownTimer: null,
       queuedRescueIds: new Set(),
       dashboard: { jobs: [], proposals: [], portfolio_items: [], rejected_jobs: [], queued_rescue_ids: [], user: {} },
       selectedJob: null,
     };
 
     const ICON_SPARKLES = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/></svg>';
-    const ICON_ROTATE = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>';
+    const ICON_ROTATE = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>';
+    const ICON_PLAY = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg>';
+    const ICON_PAUSE = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/></svg>';
 
     function getToken() {
       try {
@@ -343,28 +410,143 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
       document.getElementById("app-root").classList.remove("hidden");
     }
 
-    function fmtSyncAgo(iso) {
-      if (!iso) return { text: "PC hasn't synced yet", online: false };
+    function fmtLastSeen(iso) {
+      if (!iso) return "never synced";
       const diffSec = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 1000));
-      const online = diffSec <= 180;
-      if (diffSec < 60) return { text: "PC Online · Synced " + diffSec + "s ago", online: true };
+      if (diffSec < 60) return diffSec + "s ago";
       const mins = Math.floor(diffSec / 60);
-      if (mins < 60) return { text: (online ? "PC Online" : "PC Idle") + " · Synced " + mins + "m ago", online };
+      if (mins < 60) return mins + "m ago";
       const hrs = Math.floor(mins / 60);
-      return { text: "PC Offline · Last sync " + hrs + "h ago (24/7 Cloud Active)", online: false };
+      return hrs + "h ago";
     }
 
-    async function loadDashboard() {
+    function fmtCountdown(nextIso) {
+      if (!nextIso) return "--:--";
+      const ms = Date.parse(nextIso);
+      if (!Number.isFinite(ms)) return "--:--";
+      const sec = Math.max(0, Math.floor((ms - Date.now()) / 1000));
+      const m = String(Math.floor(sec / 60)).padStart(2, "0");
+      const s = String(sec % 60).padStart(2, "0");
+      return m + ":" + s;
+    }
+
+    function stopAutoPoll() {
+      if (state.autoPollTimer) {
+        clearInterval(state.autoPollTimer);
+        state.autoPollTimer = null;
+      }
+      state.autoPollUntilMs = 0;
+    }
+
+    function startAutoPoll(durationMs = 45000) {
+      state.autoPollUntilMs = Math.max(state.autoPollUntilMs, Date.now() + durationMs);
+      if (state.autoPollTimer) return;
+      state.autoPollTimer = setInterval(async () => {
+        if (Date.now() > state.autoPollUntilMs) {
+          stopAutoPoll();
+          return;
+        }
+        await loadDashboard(true);
+      }, 5000);
+    }
+
+    function renderScannerBar() {
+      const pillsEl = document.getElementById("scanner-status-pills");
+      const btnsEl = document.getElementById("scanner-action-btns");
+      const noteEl = document.getElementById("scanner-offline-note");
+      if (!pillsEl || !btnsEl || !noteEl) return;
+
+      const st = state.pcStatus || {};
+      const online = !!st.online;
+      const paused = !!st.scanner_paused;
+      const scanning = !!st.scan_in_progress;
+      const pending = state.pendingScannerAction;
+      const costText = "$" + Number(st.today_api_cost || 0).toFixed(4);
+
+      let mainPill = "";
+      if (!online) {
+        mainPill = '<span class="scanner-pill scanner-pill-offline"><span class="dot dot-off"></span>PC Offline &middot; <strong>' + esc(fmtLastSeen(st.last_pc_sync_at)) + '</strong></span>';
+      } else if (scanning) {
+        mainPill = '<span class="scanner-pill"><span class="dot dot-pulse"></span><strong>Scanning...</strong></span>';
+      } else if (paused) {
+        mainPill = '<span class="scanner-pill scanner-pill-paused"><span class="dot dot-off"></span>Next Scan <strong>PAUSED</strong></span>';
+      } else {
+        mainPill = '<span class="scanner-pill"><span class="dot dot-on"></span>Next Scan <strong id="m-next-scan-cd">' + esc(fmtCountdown(st.next_scan_at)) + '</strong></span>';
+      }
+      const costPill = '<span class="scanner-pill">Today API <strong>' + esc(costText) + '</strong></span>';
+      pillsEl.innerHTML = mainPill + costPill;
+
+      if (pending) {
+        const pendingLabel =
+          pending === "resume_scanner" ? "Starting PC..." :
+          pending === "pause_scanner" ? "Pausing PC..." :
+          "Scanning PC...";
+        btnsEl.innerHTML = '<button class="btn btn-dark-ghost btn-sm" disabled>' + ICON_ROTATE + '<span>' + esc(pendingLabel) + '</span></button>';
+      } else if (paused) {
+        btnsEl.innerHTML = '<button class="btn btn-primary btn-sm" onclick="sendScannerCommand(\\'resume_scanner\\', { run_immediately: true })">' + ICON_PLAY + '<span>Start</span></button>';
+      } else {
+        btnsEl.innerHTML =
+          '<button class="btn btn-dark-ghost btn-sm" onclick="sendScannerCommand(\\'pause_scanner\\', {})">' + ICON_PAUSE + '<span>Pause</span></button>' +
+          '<button class="btn btn-primary btn-sm" ' + (scanning ? 'disabled' : '') + ' onclick="sendScannerCommand(\\'scan_now\\', {})">' + ICON_ROTATE + '<span>' + (scanning ? 'Scanning...' : 'Scan Now') + '</span></button>';
+      }
+
+      if (!online && pending) {
+        noteEl.textContent = "PC is currently offline — command queued and will run automatically as soon as your PC comes back online.";
+        noteEl.classList.remove("hidden");
+      } else if (!online) {
+        noteEl.textContent = "PC Offline (24/7 Cloud Active) — you can still queue Start, Pause, or Scan Now for when your PC reconnects.";
+        noteEl.classList.remove("hidden");
+      } else {
+        noteEl.classList.add("hidden");
+      }
+    }
+
+    window.sendScannerCommand = async function(actionType, payload) {
+      if (state.pendingScannerAction) return;
+      state.pendingScannerAction = actionType;
+      renderScannerBar();
+      try {
+        await api("/api/mobile/action", {
+          method: "POST",
+          body: JSON.stringify({ action_type: actionType, job_id: "", payload: payload || {} }),
+        });
+        const label =
+          actionType === "resume_scanner" ? "Start & Scan queued for your PC." :
+          actionType === "pause_scanner" ? "Pause command queued for your PC." :
+          "Scan Now queued for your PC.";
+        showToast(state.pcOnline ? label : label + " Will run when PC is back online.");
+        startAutoPoll(45000);
+      } catch (e) {
+        state.pendingScannerAction = null;
+        renderScannerBar();
+        showToast(e.message);
+      }
+    };
+
+    async function loadDashboard(silent = false) {
       try {
         const data = await api("/api/mobile/dashboard");
         state.dashboard = data;
         showDashboardScreen();
 
-        const syncInfo = fmtSyncAgo(data.user?.last_pc_sync_at);
-        state.pcOnline = !!syncInfo.online;
+        state.pcStatus = data.pc_status || {
+          online: false,
+          scanner_paused: false,
+          scan_in_progress: false,
+          next_scan_at: "",
+          today_api_cost: 0,
+          last_pc_sync_at: data.user?.last_pc_sync_at || "",
+        };
+        state.pcOnline = !!state.pcStatus.online;
+        state.pendingScannerAction = data.pending_scanner_action || null;
         state.queuedRescueIds = new Set(Array.isArray(data.queued_rescue_ids) ? data.queued_rescue_ids : []);
-        document.getElementById("pc-sync-status").innerHTML =
-          '<span class="dot ' + (syncInfo.online ? "dot-on" : "dot-off") + '"></span>' + esc(syncInfo.text);
+        renderScannerBar();
+
+        if (state.pendingScannerAction || state.pcStatus.scan_in_progress) {
+          startAutoPoll(45000);
+        } else if (silent && state.autoPollTimer) {
+          stopAutoPoll();
+        }
 
         const jobs = data.jobs || [];
         document.getElementById("cnt-feed").textContent = jobs.filter(j => j.status === "new").length;
@@ -375,7 +557,7 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
         renderList();
       } catch (e) {
         if (!state.token) showPairScreen();
-        else showToast(e.message);
+        else if (!silent) showToast(e.message);
       }
     }
 
@@ -649,12 +831,12 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
       try { localStorage.setItem("ash_cloud_theme", next); } catch(e){}
     });
     document.getElementById("btn-refresh").addEventListener("click", () => loadDashboard());
-    document.getElementById("btn-remote-scan").addEventListener("click", async () => {
-      try {
-        await api("/api/mobile/action", { method: "POST", body: JSON.stringify({ action_type: "request_scan", job_id: "", payload: {} }) });
-        showToast("Scan request queued for your Windows PC!");
-      } catch (e) { showToast(e.message); }
-    });
+    setInterval(() => {
+      const cd = document.getElementById("m-next-scan-cd");
+      if (cd && state.pcStatus && state.pcStatus.online && !state.pcStatus.scanner_paused && !state.pcStatus.scan_in_progress) {
+        cd.textContent = fmtCountdown(state.pcStatus.next_scan_at);
+      }
+    }, 1000);
     document.querySelectorAll(".tab-btn").forEach(b => b.addEventListener("click", () => {
       state.tab = b.dataset.tab;
       document.querySelectorAll(".tab-btn").forEach(x => x.classList.toggle("active", x.dataset.tab === state.tab));

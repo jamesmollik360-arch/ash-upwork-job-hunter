@@ -83,6 +83,15 @@ CREATE TABLE IF NOT EXISTS rejected_jobs (
     PRIMARY KEY (user_id, job_id)
 );
 
+CREATE TABLE IF NOT EXISTS pc_status (
+    user_id TEXT PRIMARY KEY,
+    scanner_paused INTEGER NOT NULL DEFAULT 0,
+    scan_in_progress INTEGER NOT NULL DEFAULT 0,
+    next_scan_at TEXT DEFAULT '',
+    today_api_cost REAL NOT NULL DEFAULT 0.0,
+    updated_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_users_pc_hash ON users(pc_secret_hash);
 CREATE INDEX IF NOT EXISTS idx_users_mobile_hash ON users(mobile_token_hash);
 CREATE INDEX IF NOT EXISTS idx_users_pairing ON users(pairing_code);

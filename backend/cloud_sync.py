@@ -84,10 +84,14 @@ class CloudSyncManager:
         broadcast_event: Callable[[str, dict[str, Any]], None],
         request_scan_callback: Optional[Callable[[], Any]] = None,
         rescue_job_callback: Optional[Callable[[str], Any]] = None,
+        status_provider: Optional[Callable[[], dict[str, Any]]] = None,
+        scanner_control_callback: Optional[Callable[[str, dict[str, Any]], Any]] = None,
     ):
         self.broadcast = broadcast_event
         self._request_scan_cb = request_scan_callback
         self._rescue_job_cb = rescue_job_callback
+        self._status_provider = status_provider
+        self._scanner_control_cb = scanner_control_callback
         self._sync_lock = asyncio.Lock()
         self._is_syncing = False
         self._last_sync_epoch: float = 0.0
@@ -100,6 +104,33 @@ class CloudSyncManager:
 
     def set_rescue_job_callback(self, fn: Callable[[str], Any]) -> None:
         self._rescue_job_cb = fn
+
+    def set_status_provider(self, fn: Callable[[], dict[str, Any]]) -> None:
+        self._status_provider = fn
+
+    def set_scanner_control_callback(self, fn: Callable[[str, dict[str, Any]], Any]) -> None:
+        self._scanner_control_cb = fn
+
+    def _get_pc_status(self) -> dict[str, Any]:
+        if self._status_provider is not None:
+            try:
+                st = self._status_provider() or {}
+                return {
+                    "scanner_paused": bool(st.get("scanner_paused")),
+                    "scan_in_progress": bool(st.get("scan_in_progress")),
+                    "next_scan_at": str(st.get("next_scan_at") or ""),
+                    "today_api_cost": float(st.get("today_api_cost") or 0.0),
+                }
+            except Exception:
+                pass
+        cfg = load_config()
+        usage = get_usage_summary()
+        return {
+            "scanner_paused": bool(cfg.scheduler_paused),
+            "scan_in_progress": False,
+            "next_scan_at": "",
+            "today_api_cost": float(usage.get("today_cost_usd") or 0.0),
+        }
 
     def get_status(self) -> dict[str, Any]:
         cfg = load_config()
@@ -267,6 +298,7 @@ class CloudSyncManager:
 
         return {
             "display_name": display_name,
+            "pc_status": self._get_pc_status(),
             "jobs": jobs_payload,
             "proposals": props_payload,
             "portfolio_items": port_payload,
@@ -275,11 +307,12 @@ class CloudSyncManager:
             "replace_rejected": True,
         }
 
-    async def _apply_remote_actions(self, actions: list[dict[str, Any]]) -> tuple[list[int], bool]:
+    async def _apply_remote_actions(self, actions: list[dict[str, Any]]) -> tuple[list[int], bool, bool]:
         acked_ids: list[int] = []
         trigger_scan = False
         changed_any = False
         needs_full_push = False
+        needs_heartbeat = False
 
         for act in actions:
             aid = int(act.get("id") or 0)
@@ -288,8 +321,16 @@ class CloudSyncManager:
             payload = act.get("payload") if isinstance(act.get("payload"), dict) else {}
 
             try:
-                if atype == "request_scan":
-                    trigger_scan = True
+                if atype in ("pause_scanner", "resume_scanner", "scan_now", "request_scan"):
+                    norm_type = "scan_now" if atype == "request_scan" else atype
+                    if self._scanner_control_cb is not None:
+                        res = self._scanner_control_cb(norm_type, payload)
+                        if asyncio.iscoroutine(res):
+                            await res
+                        needs_heartbeat = True
+                    elif norm_type == "scan_now":
+                        trigger_scan = True
+                        needs_heartbeat = True
                 elif jid and atype == "rescue_job" and self._rescue_job_cb is not None:
                     res = self._rescue_job_cb(jid)
                     if asyncio.iscoroutine(res):
@@ -339,7 +380,83 @@ class CloudSyncManager:
 
         if changed_any:
             self.broadcast("cloud_actions_applied", {"count": len(acked_ids), "usage": get_usage_summary()})
-        return acked_ids, needs_full_push
+        return acked_ids, needs_full_push, needs_heartbeat
+
+    async def heartbeat(self) -> dict[str, Any]:
+        """
+        Lightweight 30-second PC status heartbeat & remote-action poll (`/api/sync/heartbeat`).
+        Keeps running even when the job scanner is PAUSED so remote Start/Pause/Scan commands
+        execute within seconds and mobile always sees accurate online/paused/countdown status.
+        """
+        cfg = load_config()
+        if not cfg.cloud_sync_enabled:
+            return self.get_status()
+        if self._sync_lock.locked():
+            return self.get_status()
+
+        async with self._sync_lock:
+            try:
+                if not cfg.cloud_pc_token or not cfg.cloud_user_id:
+                    await self.ensure_registered()
+                    cfg = load_config()
+                if not cfg.cloud_pc_token:
+                    return self.get_status()
+
+                display_name = cfg.mcp.org_name or socket.gethostname() or "Windows PC"
+                st_payload = self._get_pc_status()
+                st_payload["display_name"] = display_name
+
+                res = await asyncio.to_thread(
+                    _http_json,
+                    "POST",
+                    "/api/sync/heartbeat",
+                    st_payload,
+                    cfg.cloud_pc_token,
+                )
+
+                actions = res.get("remote_actions") or []
+                acked: list[int] = []
+                needs_full_push = False
+                needs_heartbeat = False
+                if actions:
+                    acked, needs_full_push, needs_heartbeat = await self._apply_remote_actions(actions)
+                    if acked:
+                        await asyncio.to_thread(
+                            _http_json,
+                            "POST",
+                            "/api/sync/ack",
+                            {"action_ids": acked},
+                            cfg.cloud_pc_token,
+                        )
+                    if needs_full_push:
+                        follow_payload = await asyncio.to_thread(self._build_sync_payload, True)
+                        res = await asyncio.to_thread(
+                            _http_json,
+                            "POST",
+                            "/api/sync/push",
+                            follow_payload,
+                            cfg.cloud_pc_token,
+                        )
+                    elif needs_heartbeat:
+                        # Push fresh scanner_paused / scan_in_progress / next_scan_at right after command
+                        st_after = self._get_pc_status()
+                        st_after["display_name"] = display_name
+                        res = await asyncio.to_thread(
+                            _http_json,
+                            "POST",
+                            "/api/sync/heartbeat",
+                            st_after,
+                            cfg.cloud_pc_token,
+                        )
+
+                self._last_sync_epoch = time.time()
+                self._last_sync_iso = str(res.get("synced_at") or datetime.now(timezone.utc).isoformat())
+                self._last_error = ""
+            except Exception as exc:
+                self._last_error = str(exc)
+            finally:
+                self._emit_status()
+            return self.get_status()
 
     async def sync_now(self, full_snapshot: bool = True) -> dict[str, Any]:
         cfg = load_config()
@@ -370,8 +487,9 @@ class CloudSyncManager:
                 actions = res.get("remote_actions") or []
                 acked: list[int] = []
                 needs_full_push = False
+                needs_heartbeat = False
                 if actions:
-                    acked, needs_full_push = await self._apply_remote_actions(actions)
+                    acked, needs_full_push, needs_heartbeat = await self._apply_remote_actions(actions)
                     if acked:
                         await asyncio.to_thread(
                             _http_json,
@@ -387,6 +505,16 @@ class CloudSyncManager:
                             "POST",
                             "/api/sync/push",
                             follow_payload,
+                            cfg.cloud_pc_token,
+                        )
+                    elif needs_heartbeat:
+                        st_after = self._get_pc_status()
+                        st_after["display_name"] = cfg.mcp.org_name or socket.gethostname() or "Windows PC"
+                        res = await asyncio.to_thread(
+                            _http_json,
+                            "POST",
+                            "/api/sync/heartbeat",
+                            st_after,
                             cfg.cloud_pc_token,
                         )
 
@@ -414,5 +542,15 @@ class CloudSyncManager:
         try:
             loop = asyncio.get_running_loop()
             loop.create_task(self.sync_now(full_snapshot=full_snapshot))
+        except RuntimeError:
+            pass
+
+    def trigger_heartbeat_async(self) -> None:
+        """Fire-and-forget lightweight heartbeat after local Pause/Play or scan start."""
+        if not load_config().cloud_sync_enabled:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+            loop.create_task(self.heartbeat())
         except RuntimeError:
             pass

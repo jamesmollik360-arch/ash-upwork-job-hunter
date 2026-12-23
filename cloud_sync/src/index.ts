@@ -24,7 +24,17 @@ const ALLOWED_ACTIONS = new Set([
   "request_scan",
   "save_cover_letter",
   "rescue_job",
+  "pause_scanner",
+  "resume_scanner",
+  "scan_now",
 ]);
+const SCANNER_CONTROL_ACTIONS = new Set([
+  "pause_scanner",
+  "resume_scanner",
+  "scan_now",
+  "request_scan",
+]);
+const PC_ONLINE_WINDOW_MS = 120 * 1000; // 2 minutes
 
 function jsonResponse(data: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
@@ -263,6 +273,30 @@ export default {
           )
         );
 
+        const pcStatusBody =
+          body.pc_status && typeof body.pc_status === "object"
+            ? (body.pc_status as Record<string, unknown>)
+            : null;
+        if (pcStatusBody) {
+          const pausedInt = pcStatusBody.scanner_paused ? 1 : 0;
+          const scanningInt = pcStatusBody.scan_in_progress ? 1 : 0;
+          const nextScanAt = String(pcStatusBody.next_scan_at || "").trim();
+          const apiCost = Number(pcStatusBody.today_api_cost || 0) || 0;
+          statements.push(
+            env.DB.prepare(
+              `INSERT INTO pc_status (
+                user_id, scanner_paused, scan_in_progress, next_scan_at, today_api_cost, updated_at
+              ) VALUES (?, ?, ?, ?, ?, ?)
+              ON CONFLICT(user_id) DO UPDATE SET
+                scanner_paused=excluded.scanner_paused,
+                scan_in_progress=excluded.scan_in_progress,
+                next_scan_at=excluded.next_scan_at,
+                today_api_cost=excluded.today_api_cost,
+                updated_at=excluded.updated_at`
+            ).bind(user.user_id, pausedInt, scanningInt, nextScanAt, apiCost, nowIso)
+          );
+        }
+
         const jobs = Array.isArray(body.jobs) ? (body.jobs as Record<string, unknown>[]) : [];
         for (const j of jobs.slice(0, 200)) {
           const jobId = String(j.job_id || "").trim();
@@ -489,6 +523,65 @@ export default {
         });
       }
 
+      // 5b. POST /api/sync/heartbeat — Lightweight 30s PC status heartbeat & action poll (zero job uploads)
+      if (path === "/api/sync/heartbeat" && request.method === "POST") {
+        const user = await authenticatePc(request, env);
+        if (!user) return jsonResponse({ error: "Unauthorized PC token" }, 401);
+
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const nowIso = new Date().toISOString();
+        const displayName =
+          typeof body.display_name === "string" && body.display_name.trim()
+            ? body.display_name.trim().slice(0, 80)
+            : user.display_name;
+        const pausedInt = body.scanner_paused ? 1 : 0;
+        const scanningInt = body.scan_in_progress ? 1 : 0;
+        const nextScanAt = String(body.next_scan_at || "").trim();
+        const apiCost = Number(body.today_api_cost || 0) || 0;
+
+        await env.DB.batch([
+          env.DB.prepare("UPDATE users SET last_pc_sync_at = ?, display_name = ? WHERE user_id = ?").bind(
+            nowIso,
+            displayName,
+            user.user_id
+          ),
+          env.DB.prepare(
+            `INSERT INTO pc_status (
+              user_id, scanner_paused, scan_in_progress, next_scan_at, today_api_cost, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+              scanner_paused=excluded.scanner_paused,
+              scan_in_progress=excluded.scan_in_progress,
+              next_scan_at=excluded.next_scan_at,
+              today_api_cost=excluded.today_api_cost,
+              updated_at=excluded.updated_at`
+          ).bind(user.user_id, pausedInt, scanningInt, nextScanAt, apiCost, nowIso),
+        ]);
+
+        const pendingRes = await env.DB.prepare(
+          `SELECT id, action_type, job_id, payload_json, created_at
+           FROM remote_actions
+           WHERE user_id = ? AND processed = 0
+           ORDER BY id ASC LIMIT 50`
+        )
+          .bind(user.user_id)
+          .all<Record<string, unknown>>();
+
+        const remoteActions = (pendingRes.results || []).map((r) => ({
+          id: Number(r.id),
+          action_type: String(r.action_type),
+          job_id: String(r.job_id || ""),
+          payload: safeJsonParse(r.payload_json, {}),
+          created_at: String(r.created_at || ""),
+        }));
+
+        return jsonResponse({
+          ok: true,
+          synced_at: nowIso,
+          remote_actions: remoteActions,
+        });
+      }
+
       // 6. POST /api/sync/ack — PC marks processed remote_actions as processed=1
       if (path === "/api/sync/ack" && request.method === "POST") {
         const user = await authenticatePc(request, env);
@@ -516,7 +609,7 @@ export default {
         const user = await authenticateMobile(request, env);
         if (!user) return jsonResponse({ error: "Unauthorized mobile token" }, 401);
 
-        const [jobsRes, propsRes, portRes, rejRes, rescueQueueRes] = await Promise.all([
+        const [jobsRes, propsRes, portRes, rejRes, rescueQueueRes, pcStatusRow, pendingScannerRow] = await Promise.all([
           env.DB.prepare(
             `SELECT * FROM jobs WHERE user_id = ? AND status != 'dismissed' ORDER BY updated_at DESC LIMIT 200`
           )
@@ -543,6 +636,20 @@ export default {
           )
             .bind(user.user_id)
             .all<Record<string, unknown>>(),
+          env.DB.prepare(
+            `SELECT scanner_paused, scan_in_progress, next_scan_at, today_api_cost, updated_at
+             FROM pc_status WHERE user_id = ? LIMIT 1`
+          )
+            .bind(user.user_id)
+            .first<Record<string, unknown>>(),
+          env.DB.prepare(
+            `SELECT action_type FROM remote_actions
+             WHERE user_id = ? AND processed = 0
+               AND action_type IN ('pause_scanner', 'resume_scanner', 'scan_now', 'request_scan')
+             ORDER BY id DESC LIMIT 1`
+          )
+            .bind(user.user_id)
+            .first<{ action_type: string }>(),
         ]);
 
         const jobs = (jobsRes.results || []).map((r) => ({
@@ -602,12 +709,28 @@ export default {
           .map((r) => String(r.job_id || "").trim())
           .filter(Boolean);
 
+        const lastSyncIso = String(user.last_pc_sync_at || "");
+        const lastSyncMs = lastSyncIso ? Date.parse(lastSyncIso) : NaN;
+        const pcOnline = Number.isFinite(lastSyncMs) && Date.now() - lastSyncMs <= PC_ONLINE_WINDOW_MS;
+
+        const pc_status = {
+          online: pcOnline,
+          scanner_paused: pcStatusRow ? Boolean(Number(pcStatusRow.scanner_paused || 0)) : false,
+          scan_in_progress: pcStatusRow ? Boolean(Number(pcStatusRow.scan_in_progress || 0)) : false,
+          next_scan_at: pcStatusRow ? String(pcStatusRow.next_scan_at || "") : "",
+          today_api_cost: pcStatusRow ? Number(pcStatusRow.today_api_cost || 0) : 0,
+          last_pc_sync_at: lastSyncIso,
+        };
+        const pending_scanner_action = pendingScannerRow ? String(pendingScannerRow.action_type) : null;
+
         return jsonResponse({
           user: {
             user_id: user.user_id,
             display_name: user.display_name || "Windows PC",
-            last_pc_sync_at: user.last_pc_sync_at || "",
+            last_pc_sync_at: lastSyncIso,
           },
+          pc_status,
+          pending_scanner_action,
           jobs,
           proposals,
           portfolio_items,
@@ -630,6 +753,55 @@ export default {
         }
 
         const nowIso = new Date().toISOString();
+
+        // Deduplicate unprocessed scanner control commands per user_id
+        if (SCANNER_CONTROL_ACTIONS.has(actionType)) {
+          const normalizedType = actionType === "request_scan" ? "scan_now" : actionType;
+          const existing = await env.DB.prepare(
+            `SELECT id FROM remote_actions
+             WHERE user_id = ? AND action_type = ? AND processed = 0
+             LIMIT 1`
+          )
+            .bind(user.user_id, normalizedType)
+            .first<{ id: number }>();
+
+          if (existing) {
+            return jsonResponse({
+              ok: true,
+              status: "queued",
+              already_queued: true,
+              queued: normalizedType,
+            });
+          }
+
+          const ctrlStmts: D1PreparedStatement[] = [];
+          // Cancel opposite queued pause/resume toggle so rapid flips stay deterministic
+          if (normalizedType === "pause_scanner") {
+            ctrlStmts.push(
+              env.DB.prepare(
+                "UPDATE remote_actions SET processed = 1 WHERE user_id = ? AND action_type = 'resume_scanner' AND processed = 0"
+              ).bind(user.user_id)
+            );
+          } else if (normalizedType === "resume_scanner") {
+            ctrlStmts.push(
+              env.DB.prepare(
+                "UPDATE remote_actions SET processed = 1 WHERE user_id = ? AND action_type = 'pause_scanner' AND processed = 0"
+              ).bind(user.user_id)
+            );
+          }
+          ctrlStmts.push(
+            env.DB.prepare(
+              `INSERT INTO remote_actions (user_id, action_type, job_id, payload_json, processed, created_at)
+               VALUES (?, ?, '', ?, 0, ?)`
+            ).bind(user.user_id, normalizedType, JSON.stringify(payload), nowIso)
+          );
+          await env.DB.batch(ctrlStmts);
+          return jsonResponse({
+            ok: true,
+            status: "queued",
+            queued: normalizedType,
+          });
+        }
 
         // Deduplicate unprocessed rescue_job requests per (user_id, job_id)
         if (actionType === "rescue_job") {
