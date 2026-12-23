@@ -396,6 +396,9 @@ function connectSSE() {
     const msg = payload.title ? `${payload.title}: ${payload.message || ""}` : (payload.message || "New alert");
     showToast(msg, 6000);
   });
+  es.addEventListener("mcp_wizard_progress", (e) => {
+    renderMcpWizardState(JSON.parse(e.data));
+  });
   es.addEventListener("sync_progress", (e) => {
     const payload = JSON.parse(e.data);
     renderSyncState(payload);
@@ -2196,8 +2199,23 @@ function bindUIEvents() {
     showToast("Past work link updated.");
   });
 
-  document.getElementById("btn-mcp-connect").addEventListener("click", handleConnectMcp);
-  document.getElementById("btn-settings-mcp-connect").addEventListener("click", handleConnectMcp);
+  document.getElementById("btn-mcp-connect").addEventListener("click", () => {
+    const autoStart = state.mcp?.status !== "connected";
+    openMcpWizard({ autoStart, repairMode: false });
+  });
+  document.getElementById("btn-settings-mcp-connect").addEventListener("click", () => {
+    openMcpWizard({ autoStart: true, repairMode: false });
+  });
+  document.getElementById("btn-settings-mcp-repair").addEventListener("click", () => {
+    openMcpWizard({ autoStart: true, repairMode: true });
+  });
+  document.getElementById("btn-wiz-start").addEventListener("click", () => startMcpWizard(false, false));
+  document.getElementById("btn-wiz-repair").addEventListener("click", () => startMcpWizard(true, false));
+  document.getElementById("btn-wiz-switch").addEventListener("click", () => startMcpWizard(true, true));
+  document.getElementById("btn-wiz-cancel").addEventListener("click", async () => {
+    const st = await apiFetch("/api/mcp/wizard/cancel", { method: "POST" });
+    renderMcpWizardState(st);
+  });
   document.getElementById("btn-settings-mcp-disconnect").addEventListener("click", async () => {
     renderMcpStatus(await apiFetch("/api/mcp/disconnect", { method: "POST" }));
     showToast("Upwork MCP disconnected.");
@@ -2557,9 +2575,8 @@ function bindUIEvents() {
     }
   });
 
-  document.getElementById("btn-install-nodejs").addEventListener("click", async () => {
-    const res = await apiFetch("/api/system/install-nodejs", { method: "POST" });
-    showToast(res.message || "Launched Node.js LTS installer.", 5500);
+  document.getElementById("btn-install-nodejs").addEventListener("click", () => {
+    openMcpWizard({ autoStart: true, repairMode: false });
   });
   document.getElementById("btn-recheck-nodejs").addEventListener("click", async () => {
     const res = await apiFetch("/api/system/environment");
@@ -2633,22 +2650,132 @@ function bindUIEvents() {
   });
 }
 
-async function handleConnectMcp() {
-  renderMcpStatus({ ...state.mcp, status: "connecting", message: "Launching mcp-remote... Complete sign-in in browser if prompted." });
+async function openMcpWizard({ autoStart = false, repairMode = false } = {}) {
+  document.getElementById("mcp-wizard-modal").classList.remove("hidden");
+  document.getElementById("mcp-wiz-error").classList.add("hidden");
+  document.getElementById("mcp-wiz-summary").textContent = "Inspecting Node.js, mcp-remote cache, and Upwork MCP endpoint...";
+
   try {
-    const res = await apiFetch("/api/mcp/connect", { method: "POST" });
-    renderMcpStatus(res);
-    if (res.status === "connected") {
-      showToast(`Upwork connected${res.org_name ? ` as ${res.org_name}` : ""}.`);
-    } else if (res.status === "connecting") {
-      showToast("Opening official Upwork login in browser...", 5000);
-    } else if (res.error) {
-      showToast(res.error, 5500);
+    const [diag, wizState] = await Promise.all([
+      apiFetch("/api/mcp/wizard/diagnose"),
+      apiFetch("/api/mcp/wizard/status"),
+    ]);
+    renderMcpWizardDiagnostics(diag);
+    renderMcpWizardState(wizState);
+    if (autoStart && !wizState.running) {
+      const shouldRepair = repairMode || diag.recommended_action === "auto_repair";
+      await startMcpWizard(shouldRepair, false);
     }
   } catch (e) {
-    renderMcpStatus({ ...state.mcp, status: "error", error: e.message });
-    showToast(`MCP Connect error: ${e.message}`, 5000);
+    document.getElementById("mcp-wiz-summary").textContent = `Diagnostics failed: ${e.message}`;
   }
+}
+
+function renderMcpWizardDiagnostics(diag) {
+  if (!diag) return;
+  const pills = [
+    diag.npx_available
+      ? `<span class="wiz-pill wiz-pill-ok">${SVG_ICONS.check} Node.js ${escapeHtml(diag.node_version || "Ready")}</span>`
+      : `<span class="wiz-pill wiz-pill-warn">${SVG_ICONS.alertTriangle} Node.js Missing (Auto-Install Ready)</span>`,
+    diag.mcp_remote_cached
+      ? `<span class="wiz-pill wiz-pill-ok">${SVG_ICONS.check} mcp-remote Cached</span>`
+      : `<span class="wiz-pill">mcp-remote Not Cached Yet</span>`,
+    diag.endpoint_reachable
+      ? `<span class="wiz-pill wiz-pill-ok">${SVG_ICONS.check} Upwork MCP Online</span>`
+      : `<span class="wiz-pill wiz-pill-err">${SVG_ICONS.alertTriangle} Upwork MCP Unreachable</span>`,
+    diag.has_cached_auth
+      ? `<span class="wiz-pill wiz-pill-ok">${SVG_ICONS.check} Session Cached</span>`
+      : `<span class="wiz-pill">Browser OAuth Ready</span>`,
+  ];
+  document.getElementById("mcp-wiz-env-pills").innerHTML = pills.join("");
+  document.getElementById("mcp-wiz-summary").textContent = diag.summary || "";
+  if (diag.stderr_tail && diag.stderr_tail.length) {
+    const logEl = document.getElementById("mcp-wiz-log");
+    if (logEl && logEl.textContent === "Ready.") {
+      logEl.textContent = "Recent mcp_stderr.log:\n" + diag.stderr_tail.join("\n");
+    }
+  }
+}
+
+function renderMcpWizardState(wiz) {
+  if (!wiz) return;
+  const stepsEl = document.getElementById("mcp-wiz-steps");
+  const errEl = document.getElementById("mcp-wiz-error");
+  const logEl = document.getElementById("mcp-wiz-log");
+  const btnStart = document.getElementById("btn-wiz-start");
+  const btnRepair = document.getElementById("btn-wiz-repair");
+  const btnSwitch = document.getElementById("btn-wiz-switch");
+  const btnCancel = document.getElementById("btn-wiz-cancel");
+
+  const steps = wiz.steps || [];
+  stepsEl.innerHTML = steps
+    .map((s, idx) => {
+      const iconHtml =
+        s.status === "done"
+          ? SVG_ICONS.check
+          : s.status === "error"
+          ? SVG_ICONS.x
+          : s.status === "running"
+          ? ""
+          : String(idx + 1);
+      return `
+        <div class="wiz-step wiz-step-${escapeHtml(s.status || "pending")}">
+          <div class="wiz-step-icon">${iconHtml}</div>
+          <div class="wiz-step-body">
+            <div class="wiz-step-title">${escapeHtml(s.title)}</div>
+            <div class="wiz-step-detail">${escapeHtml(s.detail || "")}</div>
+          </div>
+        </div>`;
+    })
+    .join("");
+
+  if (wiz.logs && wiz.logs.length && logEl) {
+    logEl.textContent = wiz.logs.join("\n");
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  if (wiz.error) {
+    errEl.textContent = wiz.error;
+    errEl.classList.remove("hidden");
+  } else {
+    errEl.classList.add("hidden");
+  }
+
+  const running = !!wiz.running;
+  btnStart.disabled = running;
+  btnRepair.disabled = running;
+  btnSwitch.disabled = running;
+  btnCancel.classList.toggle("hidden", !running);
+  btnStart.textContent = running
+    ? "Connecting..."
+    : wiz.ok
+    ? "Reconnect / Verify"
+    : "Start 1-Click Connect";
+
+  if (wiz.completed && wiz.ok && wiz.result?.org_name) {
+    document.getElementById("mcp-wiz-summary").textContent =
+      `Connected to Upwork as ${wiz.result.org_name} (${wiz.result.tools_count || 0} read-only tools ready). You can close this window and scan immediately.`;
+    renderNodeEnvironment({ npx_available: true });
+  }
+}
+
+async function startMcpWizard(repairMode = false, clearAuth = false) {
+  document.getElementById("mcp-wiz-error").classList.add("hidden");
+  try {
+    const st = await apiFetch("/api/mcp/wizard/start", {
+      method: "POST",
+      body: JSON.stringify({ repair_mode: repairMode, clear_auth: clearAuth }),
+    });
+    renderMcpWizardState(st);
+  } catch (e) {
+    const errEl = document.getElementById("mcp-wiz-error");
+    errEl.textContent = e.message;
+    errEl.classList.remove("hidden");
+  }
+}
+
+async function handleConnectMcp() {
+  openMcpWizard({ autoStart: true, repairMode: false });
 }
 
 async function updateSelectedStatus(newStatus) {

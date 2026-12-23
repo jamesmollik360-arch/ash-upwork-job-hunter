@@ -1572,12 +1572,24 @@ class UpworkMcpManager:
             return st
 
     def _resolve_stdio_params(self, cfg: McpConfig) -> StdioServerParameters:
+        # Refresh PATH dynamically from Windows Registry so newly installed Node.js works without restart
+        try:
+            from backend.mcp_wizard import refresh_windows_path, resolve_node_binaries
+            refresh_windows_path()
+        except Exception:
+            resolve_node_binaries = None  # type: ignore[assignment]
+
         env = os.environ.copy()
         env.update(cfg.env or {})
 
         if cfg.transport == "mcp_remote":
             target_url = (cfg.url or OFFICIAL_UPWORK_MCP_URL).strip()
             cmd, args = default_mcp_remote_command(target_url)
+            if resolve_node_binaries is not None:
+                bins = resolve_node_binaries()
+                if bins.get("npx_path"):
+                    cmd = bins["npx_path"]
+                    env["PATH"] = os.environ.get("PATH", env.get("PATH", ""))
             return StdioServerParameters(command=cmd, args=args, env=env)
 
         cmd = cfg.command.strip()
@@ -1623,11 +1635,15 @@ class UpworkMcpManager:
                 return self.get_status()
 
             if cfg.transport == "mcp_remote":
-                npx_path = shutil.which("npx.cmd") or shutil.which("npx")
+                try:
+                    from backend.mcp_wizard import resolve_node_binaries
+                    npx_path = resolve_node_binaries().get("npx_path") or ""
+                except Exception:
+                    npx_path = shutil.which("npx.cmd") or shutil.which("npx") or ""
                 if not npx_path:
                     self._set_status(
                         "error",
-                        "Node.js / npx.cmd was not found on PATH. Install Node.js LTS to use 1-Click Upwork Sign-In (mcp-remote).",
+                        "Node.js / npx.cmd was not found on PATH. Open the 1-Click MCP Connector to auto-install Node.js LTS.",
                     )
                     return self.get_status()
                 connect_msg = (

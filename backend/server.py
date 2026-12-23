@@ -87,6 +87,7 @@ from backend.gemini_service import (
     test_gemini_connection,
 )
 from backend.mcp_discovery import auto_discover_upwork_mcp, parse_manual_mcp_json
+from backend.mcp_wizard import McpSetupWizard, diagnose_mcp_environment
 from backend.notifications import (
     play_notification_sound,
     register_in_app_notifier,
@@ -153,6 +154,7 @@ def broadcast_event(event_type: str, payload: dict[str, Any]) -> None:
 
 
 mcp_manager = UpworkMcpManager(on_status_change=lambda st: broadcast_event("mcp_status", st))
+mcp_wizard = McpSetupWizard(mcp_manager=mcp_manager, broadcast_event=broadcast_event)
 cloud_sync_manager = CloudSyncManager(broadcast_event=broadcast_event)
 sync_service = Phase2SyncService(
     mcp_manager=mcp_manager,
@@ -326,6 +328,11 @@ class UnlockPayload(BaseModel):
 
 class ManualMcpJsonPayload(BaseModel):
     raw_json: str
+
+
+class McpWizardStartPayload(BaseModel):
+    repair_mode: bool = False
+    clear_auth: bool = False
 
 
 class SelectAccountPayload(BaseModel):
@@ -902,6 +909,26 @@ async def api_mcp_sign_out():
     if _CONNECT_TASK and not _CONNECT_TASK.done():
         _CONNECT_TASK.cancel()
     return await mcp_manager.sign_out_and_clear_auth()
+
+
+@app.get("/api/mcp/wizard/diagnose")
+async def api_mcp_wizard_diagnose():
+    return await asyncio.to_thread(diagnose_mcp_environment, mcp_manager)
+
+
+@app.get("/api/mcp/wizard/status")
+async def api_mcp_wizard_status():
+    return mcp_wizard.get_state()
+
+
+@app.post("/api/mcp/wizard/start")
+async def api_mcp_wizard_start(body: McpWizardStartPayload):
+    return await mcp_wizard.start(repair_mode=body.repair_mode, clear_auth=body.clear_auth)
+
+
+@app.post("/api/mcp/wizard/cancel")
+async def api_mcp_wizard_cancel():
+    return await mcp_wizard.cancel()
 
 
 @app.post("/api/mcp/accounts/select")

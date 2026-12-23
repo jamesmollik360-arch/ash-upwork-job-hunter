@@ -141,6 +141,50 @@
     </div>
   </div>
 
+  <!-- 1-Click Upwork MCP Connector & Auto-Repair Wizard Modal -->
+  <div id="mcp-wizard-modal" class="modal-overlay hidden">
+    <div class="modal-card modal-wide">
+      <div class="modal-top-row">
+        <div>
+          <h3 class="icon-inline">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#14A800" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>
+            1-Click Upwork MCP Connector
+          </h3>
+          <p class="meta-text">Auto-installs Node.js LTS if missing, caches <code>mcp-remote</code>, opens official Upwork OAuth, and verifies read-only tools.</p>
+        </div>
+        <button class="icon-close-btn" onclick="closeModal('mcp-wizard-modal')" aria-label="Close">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+
+      <div id="mcp-wiz-env-pills" class="wiz-env-pills mt-12"></div>
+      <div id="mcp-wiz-summary" class="info-callout text-sm mt-10">Checking your environment...</div>
+      <div id="mcp-wiz-error" class="status-banner status-err hidden mt-10"></div>
+
+      <div id="mcp-wiz-steps" class="wiz-stepper mt-12"></div>
+
+      <details class="mt-12 quick-add-details">
+        <summary class="clickable text-xs font-semibold meta-text">Live Diagnostic Log &amp; stderr</summary>
+        <pre id="mcp-wiz-log" class="wiz-log-box mt-8">Ready.</pre>
+      </details>
+
+      <div class="modal-actions mt-16" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
+        <div class="btn-group">
+          <button type="button" class="btn btn-outline btn-sm" id="btn-wiz-repair">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+            Auto-Repair &amp; Reconnect
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-wiz-switch">Switch Account</button>
+        </div>
+        <div class="btn-group">
+          <button type="button" class="btn btn-danger-ghost btn-sm hidden" id="btn-wiz-cancel">Cancel</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="closeModal('mcp-wizard-modal')">Close</button>
+          <button type="button" class="btn btn-primary btn-pill btn-sm" id="btn-wiz-start">Start 1-Click Connect</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Save Edit & Train AI Result / Style Rule Suggestion Modal -->
   <div id="train-result-modal" class="modal-overlay hidden">
     <div class="modal-card">
@@ -990,7 +1034,8 @@
                 <div class="meta-text" id="settings-mcp-source">Official Upwork Sign-In (mcp-remote)</div>
               </div>
               <div class="btn-group">
-                <button class="btn btn-primary btn-sm" id="btn-settings-mcp-connect">Sign In / Connect</button>
+                <button class="btn btn-primary btn-sm" id="btn-settings-mcp-connect">1-Click Connector</button>
+                <button class="btn btn-outline btn-sm" id="btn-settings-mcp-repair">Auto-Repair</button>
                 <button class="btn btn-ghost btn-sm" id="btn-settings-mcp-disconnect">Disconnect</button>
               </div>
             </div>
