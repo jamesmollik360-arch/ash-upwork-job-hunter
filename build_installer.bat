@@ -68,7 +68,7 @@ echo.
 
 if exist "..\AppUpdateHelper\tools\publish_helper.py" (
     echo Generating AppUpdateHelper manifest.json snippet + SHA-256...
-    ".venv\Scripts\python.exe" "..\AppUpdateHelper\tools\publish_helper.py" "%OUT_EXE%" --id ash_upwork_job_hunter --name "Ash Upwork Job Hunter" --exe-name "AshUpworkJobHunter.exe" --inno-app-id "{B4E7F2A9-3C18-4D65-9E41-7A2F8B6C0D19}_is1" --version "%APP_VER%" --url "https://github.com/jamesmollik360-arch/ash-upwork-job-hunter/releases/download/v%APP_VER%/AshUpworkJobHunter_Setup_v%APP_VER%.exe" --changelog "v1.3.0: Shared Multi-User Cloudflare Workers + D1 Cloud Sync Hub (jobs.diginovatech.com), 1-Step Pairing Code login on Android (zero tunnel setup), 24/7 cloud mobile dashboard, and two-way remote actions."
+    ".venv\Scripts\python.exe" "..\AppUpdateHelper\tools\publish_helper.py" "%OUT_EXE%" --id ash_upwork_job_hunter --name "Ash Upwork Job Hunter" --exe-name "AshUpworkJobHunter.exe" --inno-app-id "{B4E7F2A9-3C18-4D65-9E41-7A2F8B6C0D19}_is1" --version "%APP_VER%" --url "https://github.com/jamesmollik360-arch/ash-upwork-job-hunter/releases/download/v%APP_VER%/AshUpworkJobHunter_Setup_v%APP_VER%.exe" --changelog "v1.4.0: Multi-turn AI Cover Letter Chat tab with inline Apply & Train AI, automatic Chat-to-Training rule learning & Stage 3 prompt injection, Rules Learned from Chat manager, Rejected Log Cloud Sync & desktop Rescue & Analyze override."
 )
 goto :eof
 

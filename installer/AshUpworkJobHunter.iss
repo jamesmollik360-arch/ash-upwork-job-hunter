@@ -4,7 +4,7 @@
 ;   /SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.1.0"
+  #define MyAppVersion "1.4.0"
 #endif
 
 #define MyAppName "Ash Upwork Job Hunter"
