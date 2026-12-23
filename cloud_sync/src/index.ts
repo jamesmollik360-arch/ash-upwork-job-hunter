@@ -151,7 +151,7 @@ export default {
         return jsonResponse({
           ok: true,
           service: "Ash Upwork Job Hunter Cloud Sync",
-          version: "1.3.0",
+          version: "1.5.0",
           time_utc: new Date().toISOString(),
         });
       }

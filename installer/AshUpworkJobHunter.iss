@@ -4,7 +4,7 @@
 ;   /SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.4.0"
+  #define MyAppVersion "1.5.0"
 #endif
 
 #define MyAppName "Ash Upwork Job Hunter"
@@ -61,9 +61,9 @@ Source: "..\dist\AshUpworkJobHunter\*"; DestDir: "{app}"; Flags: ignoreversion r
 Source: "..\version.json"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"; AppUserModelID: "AshUpworkJobHunter.Desktop.App.1"
 Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"; AppUserModelID: "AshUpworkJobHunter.Desktop.App.1"; Tasks: desktopicon
 
 [Run]
 Filename: "winget.exe"; Parameters: "install --id OpenJS.NodeJS.LTS -e --accept-package-agreements --accept-source-agreements --silent"; StatusMsg: "Installing Node.js LTS (required for 1-Click Upwork MCP Sign-In)..."; Flags: runhidden waituntilterminated skipifsilent; Tasks: installnodejs; Check: IsNodeJsMissing

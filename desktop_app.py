@@ -40,7 +40,7 @@ import webview
 
 from backend.config_manager import load_config
 from backend.database import init_db
-from backend.notifications import register_focus_protocol
+from backend.notifications import register_focus_protocol, register_tray_notifier
 from backend.paths import get_icon_ico_path, get_icon_png_path, get_user_data_dir
 from backend.server import app as fastapi_app, register_focus_window_handler
 from backend.splash import AppSplashScreen
@@ -173,6 +173,16 @@ class SystemTrayController:
         except Exception:
             self._icon = None
 
+    def show_balloon(self, title: str, message: str) -> bool:
+        """Display a native Windows system tray balloon via the active pystray icon (Tier 2)."""
+        if self._icon is None:
+            return False
+        try:
+            self._icon.notify(message[:240], title[:63])
+            return True
+        except Exception:
+            return False
+
 
 def _bootstrap_with_splash(report_progress) -> Optional[uvicorn.Server]:
     report_progress("Loading configuration & user data...", 18)
@@ -285,6 +295,7 @@ def main() -> None:
 
     tray = SystemTrayController(window=window, on_quit=_shutdown_server)
     tray.start_tray()
+    register_tray_notifier(tray.show_balloon)
     register_focus_window_handler(lambda: _bring_window_to_foreground(window))
 
     def _on_closing() -> bool:

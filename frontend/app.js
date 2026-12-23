@@ -293,7 +293,7 @@ async function bootstrapData() {
   document.getElementById("stat-active-model").textContent = data.gemini_model || "--";
   document.getElementById("settings-data-dir").textContent = data.data_dir || "%APPDATA%\\AshUpworkJobHunter\\";
 
-  const verText = `v${data.app_version || "1.4.0"}`;
+  const verText = `v${data.app_version || "1.5.0"}`;
   const v1 = document.getElementById("stat-app-version");
   const v2 = document.getElementById("settings-app-version");
   if (v1) v1.textContent = verText;
@@ -390,6 +390,11 @@ function connectSSE() {
     const payload = JSON.parse(e.data);
     if (payload.usage) renderUsage(payload.usage);
     if (state.activeTab === "training") loadTrainingCenter();
+  });
+  es.addEventListener("desktop_notification", (e) => {
+    const payload = JSON.parse(e.data);
+    const msg = payload.title ? `${payload.title}: ${payload.message || ""}` : (payload.message || "New alert");
+    showToast(msg, 6000);
   });
   es.addEventListener("sync_progress", (e) => {
     const payload = JSON.parse(e.data);
@@ -2487,11 +2492,26 @@ function bindUIEvents() {
     }
   });
   document.getElementById("btn-test-win-notify").addEventListener("click", async () => {
+    const btn = document.getElementById("btn-test-win-notify");
+    if (btn) btn.disabled = true;
     try {
       const res = await apiFetch("/api/notifications/test", { method: "POST" });
-      showToast(res.ok ? "Sent Windows notification preview with Upwork chime." : "Notification sound played (Windows toast unavailable).", 4000);
+      if (res.ok) {
+        const backendLabel =
+          res.backend === "winrt_powershell_toast" ? "Windows Toast" :
+          res.backend === "system_tray_balloon" ? "System Tray Balloon" :
+          res.backend === "in_app_sse" ? "In-App Banner" :
+          (res.backend || "Notification");
+        const soundNote = res.sound_played ? " + Upwork chime" : "";
+        showToast(`Notification delivered via ${backendLabel}${soundNote}.`, 4500);
+      } else {
+        const detail = res.error || "All notification backends failed.";
+        showToast(`Notification error (${res.backend || "none"}): ${detail}`, 7000);
+      }
     } catch (e) {
-      showToast(`Test notification failed: ${e.message}`, 4000);
+      showToast(`Test notification failed: ${e.message}`, 6000);
+    } finally {
+      if (btn) btn.disabled = false;
     }
   });
   document.getElementById("btn-test-ntfy").addEventListener("click", async () => {

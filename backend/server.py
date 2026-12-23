@@ -89,6 +89,7 @@ from backend.gemini_service import (
 from backend.mcp_discovery import auto_discover_upwork_mcp, parse_manual_mcp_json
 from backend.notifications import (
     play_notification_sound,
+    register_in_app_notifier,
     sanitize_ntfy_topic,
     send_test_ntfy_push,
     send_test_windows_notification,
@@ -197,6 +198,7 @@ cloud_sync_manager.set_request_scan_callback(
 cloud_sync_manager.set_rescue_job_callback(
     lambda jid: orchestrator.rescue_rejected_job(jid, trigger_source="mobile")
 )
+register_in_app_notifier(lambda payload: broadcast_event("desktop_notification", payload))
 _CONNECT_TASK: Optional[asyncio.Task[Any]] = None
 
 
@@ -1055,7 +1057,7 @@ async def api_save_preferences(body: PreferencesPayload):
 
 @app.post("/api/notifications/test")
 async def api_test_windows_notification():
-    return send_test_windows_notification()
+    return await asyncio.to_thread(send_test_windows_notification)
 
 
 @app.post("/api/notifications/test-ntfy")
