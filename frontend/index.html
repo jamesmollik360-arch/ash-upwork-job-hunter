@@ -443,7 +443,7 @@
               <span>·</span>
               <span>Model: <strong id="stat-active-model" class="mono">--</strong></span>
               <span>·</span>
-              <span id="stat-app-version" class="ver-link clickable" title="Click to check for updates">v1.6.0</span>
+              <span id="stat-app-version" class="ver-link clickable" title="Click to check for updates">v1.7.0</span>
             </div>
             <button class="link-btn" id="btn-strip-demo">Run Demo Batch</button>
           </div>
@@ -1078,6 +1078,45 @@
             </details>
           </div>
 
+          <!-- 1-Click Antigravity AI MCP Connector (v1.7.0) -->
+          <div class="panel-card">
+            <div class="panel-title icon-inline">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#14A800" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4"/><path d="m16.2 7.8 2.9-2.9"/><path d="M18 12h4"/><path d="m16.2 16.2 2.9 2.9"/><path d="M12 18v4"/><path d="m4.9 19.1 2.9-2.9"/><path d="M2 12h4"/><path d="m4.9 4.9 2.9 2.9"/></svg>
+              Antigravity MCP Connector (1-Click)
+            </div>
+            <p class="meta-text mb-12">
+              Expose <strong>Ash Upwork Job Hunter</strong> (18 local tools + 4 resources) directly to <strong>Google Antigravity</strong> via <code>--mcp</code>. Safely merges into <code>~/.gemini/config/mcp_config.json</code> with a <code>.bak</code> backup.
+            </p>
+
+            <div class="mcp-status-box">
+              <div style="min-width:0;flex:1;">
+                <span id="agy-mcp-dot" class="status-dot dot-disconnected"></span>
+                <strong id="agy-mcp-state">Not Connected</strong>
+                <div class="meta-text mono" id="agy-mcp-path" style="word-break:break-all;">~/.gemini/config/mcp_config.json</div>
+              </div>
+              <div class="btn-group">
+                <button class="btn btn-primary btn-sm" id="btn-agy-mcp-connect">Connect to Antigravity</button>
+                <button class="btn btn-outline btn-sm" id="btn-agy-mcp-test">Test Handshake</button>
+                <button class="btn btn-ghost btn-sm hidden" id="btn-agy-mcp-disconnect">Disconnect</button>
+              </div>
+            </div>
+
+            <div id="agy-mcp-banner" class="status-banner hidden mt-10"></div>
+
+            <div class="mt-12">
+              <div class="field-label" style="margin-bottom:6px;">Other Local AI Clients (Optional 1-Click)</div>
+              <div id="agy-other-agents" class="agy-agent-list"></div>
+            </div>
+
+            <details class="advanced-mcp-details mt-12">
+              <summary class="meta-text clickable font-semibold">View / Copy Antigravity MCP JSON Entry</summary>
+              <div class="mt-10">
+                <textarea id="agy-mcp-snippet" class="code-textarea" rows="6" readonly spellcheck="false"></textarea>
+                <button class="btn btn-outline btn-xs mt-8" id="btn-agy-mcp-copy">Copy JSON Entry</button>
+              </div>
+            </details>
+          </div>
+
           <!-- Mobile Companion Pairing (v1.3.0 Shared Cloud Hub) -->
           <div class="panel-card">
             <div class="panel-title icon-inline">
@@ -1233,7 +1272,7 @@
             <hr class="divider" />
 
             <p class="meta-text mb-12">
-              Installed version: <strong id="settings-app-version" class="mono">v1.6.0</strong> · Ash Upwork Job Hunter by Jamil Mollick.
+              Installed version: <strong id="settings-app-version" class="mono">v1.7.0</strong> · Ash Upwork Job Hunter by Jamil Mollick.
             </p>
             <div class="btn-row">
               <button class="btn btn-primary btn-sm" id="btn-check-updates">Check for Updates</button>

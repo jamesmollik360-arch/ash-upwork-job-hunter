@@ -1641,6 +1641,23 @@ html[data-theme="dark"] .prop-status-message_received {
 
 .mobile-back-btn { display: none; }
 
+/* Antigravity 1-Click MCP Connector */
+.agy-agent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.agy-agent-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+}
+
 @media (max-width: 960px) {
   .feed-column { padding: 10px 12px 0; border-right: none; }
   .feed-layout.mobile-showing-detail .feed-column { display: none; }

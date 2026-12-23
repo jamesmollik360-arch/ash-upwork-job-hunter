@@ -293,7 +293,7 @@ async function bootstrapData() {
   document.getElementById("stat-active-model").textContent = data.gemini_model || "--";
   document.getElementById("settings-data-dir").textContent = data.data_dir || "%APPDATA%\\AshUpworkJobHunter\\";
 
-  const verText = `v${data.app_version || "1.6.0"}`;
+  const verText = `v${data.app_version || "1.7.0"}`;
   const v1 = document.getElementById("stat-app-version");
   const v2 = document.getElementById("settings-app-version");
   if (v1) v1.textContent = verText;
@@ -2112,7 +2112,82 @@ async function loadSettings() {
   try {
     renderCloudSyncState(await apiFetch("/api/cloud/status"));
   } catch (_e) {}
+  try {
+    renderAntigravityMcpStatus(await apiFetch("/api/antigravity-mcp/status"));
+  } catch (_e) {}
 }
+
+function renderAntigravityMcpStatus(st) {
+  if (!st) return;
+  const dot = document.getElementById("agy-mcp-dot");
+  const stateEl = document.getElementById("agy-mcp-state");
+  const pathEl = document.getElementById("agy-mcp-path");
+  const connectBtn = document.getElementById("btn-agy-mcp-connect");
+  const disconnectBtn = document.getElementById("btn-agy-mcp-disconnect");
+  const snippetEl = document.getElementById("agy-mcp-snippet");
+  const othersEl = document.getElementById("agy-other-agents");
+
+  if (dot) {
+    dot.className = `status-dot ${st.installed ? "dot-connected" : "dot-disconnected"}`;
+  }
+  if (stateEl) {
+    if (st.installed && st.needs_resync) {
+      stateEl.textContent = `Connected (Path Outdated — Click Update)`;
+    } else if (st.installed) {
+      stateEl.textContent = `Connected to Antigravity (${st.tool_count || 18} tools)`;
+    } else {
+      stateEl.textContent = "Not Connected";
+    }
+  }
+  if (pathEl && st.config_path) {
+    pathEl.textContent = st.config_path;
+  }
+  if (connectBtn) {
+    connectBtn.textContent = st.installed ? (st.needs_resync ? "Update Path" : "Re-sync Config") : "Connect to Antigravity";
+  }
+  if (disconnectBtn) {
+    disconnectBtn.classList.toggle("hidden", !st.installed);
+  }
+  if (snippetEl && st.config_snippet) {
+    snippetEl.value = st.config_snippet;
+  }
+
+  if (othersEl && Array.isArray(st.agents)) {
+    const others = st.agents.filter((a) => a.id !== "antigravity");
+    othersEl.innerHTML = others
+      .map((a) => {
+        const badge = a.connected
+          ? `<span class="tag tag-applied">Connected</span>`
+          : a.detected
+            ? `<span class="tag">Detected</span>`
+            : `<span class="meta-text">Not detected</span>`;
+        const btn = a.connected
+          ? `<button type="button" class="btn btn-ghost btn-xs" onclick="toggleExternalMcpAgent('${escapeHtml(a.id)}', false)">Disconnect</button>`
+          : `<button type="button" class="btn btn-outline btn-xs" onclick="toggleExternalMcpAgent('${escapeHtml(a.id)}', true)">Connect</button>`;
+        return `
+          <div class="agy-agent-row">
+            <div style="min-width:0;flex:1;">
+              <strong class="text-sm">${escapeHtml(a.name)}</strong>
+              <span style="margin-left:6px;">${badge}</span>
+            </div>
+            ${btn}
+          </div>`;
+      })
+      .join("");
+  }
+}
+
+window.toggleExternalMcpAgent = async function (agentId, install) {
+  try {
+    const ep = install ? "/api/antigravity-mcp/install" : "/api/antigravity-mcp/uninstall";
+    const res = await apiFetch(ep, { method: "POST", body: JSON.stringify({ agent_id: agentId }) });
+    if (res.status) renderAntigravityMcpStatus(res.status);
+    setBanner("agy-mcp-banner", res.message || (install ? "Connected." : "Disconnected."), "ok");
+    showToast(res.message || "Updated MCP config.");
+  } catch (e) {
+    setBanner("agy-mcp-banner", e.message, "err");
+  }
+};
 
 function getSelectedSettingsModel() {
   const sel = document.getElementById("settings-model-select").value;
@@ -2460,6 +2535,61 @@ function bindUIEvents() {
     } catch (e) {
       setBanner("mcp-detect-status", e.message, "err");
     }
+  });
+
+  // 1-Click Antigravity MCP Connector bindings
+  document.getElementById("btn-agy-mcp-connect").addEventListener("click", async () => {
+    const btn = document.getElementById("btn-agy-mcp-connect");
+    btn.disabled = true;
+    try {
+      const res = await apiFetch("/api/antigravity-mcp/install", {
+        method: "POST",
+        body: JSON.stringify({ agent_id: "antigravity" }),
+      });
+      if (res.status) renderAntigravityMcpStatus(res.status);
+      setBanner("agy-mcp-banner", res.message || "Connected to Antigravity MCP!", "ok");
+      showToast("Connected Ash Upwork Job Hunter to Antigravity MCP!", 4500);
+    } catch (e) {
+      setBanner("agy-mcp-banner", e.message, "err");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  document.getElementById("btn-agy-mcp-disconnect").addEventListener("click", async () => {
+    try {
+      const res = await apiFetch("/api/antigravity-mcp/uninstall", {
+        method: "POST",
+        body: JSON.stringify({ agent_id: "antigravity" }),
+      });
+      if (res.status) renderAntigravityMcpStatus(res.status);
+      setBanner("agy-mcp-banner", res.message || "Disconnected from Antigravity MCP.", "info");
+      showToast("Disconnected from Antigravity MCP.");
+    } catch (e) {
+      setBanner("agy-mcp-banner", e.message, "err");
+    }
+  });
+  document.getElementById("btn-agy-mcp-test").addEventListener("click", async () => {
+    const btn = document.getElementById("btn-agy-mcp-test");
+    btn.disabled = true;
+    setBanner("agy-mcp-banner", "Running stdio JSON-RPC initialize + tools/list handshake...", "info");
+    try {
+      const res = await apiFetch("/api/antigravity-mcp/test", { method: "POST" });
+      if (res.ok) {
+        setBanner("agy-mcp-banner", res.message, "ok");
+        showToast(res.message, 4500);
+      } else {
+        const extra = res.stderr_tail ? ` | ${res.stderr_tail.slice(-160)}` : "";
+        setBanner("agy-mcp-banner", `${res.message || "Handshake failed"}${extra}`, "err");
+      }
+    } catch (e) {
+      setBanner("agy-mcp-banner", `Handshake test failed: ${e.message}`, "err");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  document.getElementById("btn-agy-mcp-copy").addEventListener("click", () => {
+    const txt = document.getElementById("agy-mcp-snippet").value || "";
+    copyToClipboard(txt, "Antigravity MCP JSON snippet copied!");
   });
 
   document.querySelectorAll(".theme-seg-btn").forEach((btn) => {

@@ -86,6 +86,12 @@ from backend.gemini_service import (
     summarize_edit_with_gemini,
     test_gemini_connection,
 )
+from backend.antigravity_mcp_installer import (
+    get_mcp_status as get_antigravity_mcp_status,
+    install_mcp_connector as install_antigravity_mcp,
+    test_mcp_stdio_handshake as test_antigravity_mcp_handshake,
+    uninstall_mcp_connector as uninstall_antigravity_mcp,
+)
 from backend.mcp_discovery import auto_discover_upwork_mcp, parse_manual_mcp_json
 from backend.mcp_wizard import McpSetupWizard, diagnose_mcp_environment
 from backend.notifications import (
@@ -1573,6 +1579,40 @@ async def api_cloud_toggle(body: CloudTogglePayload):
     if body.enabled:
         asyncio.create_task(cloud_sync_manager.sync_now(full_snapshot=True))
     return st
+
+
+# ---------------- v1.7.0: 1-Click Antigravity (and Multi-Agent) MCP Connector ----------------
+
+class AntigravityAgentPayload(BaseModel):
+    agent_id: str = "antigravity"
+
+
+@app.get("/api/antigravity-mcp/status")
+async def api_antigravity_mcp_status():
+    return get_antigravity_mcp_status()
+
+
+@app.post("/api/antigravity-mcp/install")
+async def api_antigravity_mcp_install(body: AntigravityAgentPayload):
+    try:
+        res = install_antigravity_mcp(agent_id=body.agent_id)
+        return {**res, "status": get_antigravity_mcp_status()}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/antigravity-mcp/uninstall")
+async def api_antigravity_mcp_uninstall(body: AntigravityAgentPayload):
+    try:
+        res = uninstall_antigravity_mcp(agent_id=body.agent_id)
+        return {**res, "status": get_antigravity_mcp_status()}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/antigravity-mcp/test")
+async def api_antigravity_mcp_test():
+    return await asyncio.to_thread(test_antigravity_mcp_handshake)
 
 
 @app.post("/api/training/style-rules")

@@ -23,17 +23,24 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import parse_qs, quote, urlparse
 
-# Prevent --noconsole PyInstaller stdout/stderr=None errors in child libraries
-if sys.stdout is None:
-    sys.stdout = open(os.devnull, "w", encoding="utf-8")
-if sys.stderr is None:
-    sys.stderr = open(os.devnull, "w", encoding="utf-8")
-
 # Ensure project root is on sys.path during unfrozen dev execution
 if not getattr(sys, "frozen", False):
     _root = str(Path(__file__).resolve().parent)
     if _root not in sys.path:
         sys.path.insert(0, _root)
+
+# Early --mcp stdio mode check BEFORE touching stdout or importing GUI/splash libraries
+if "--mcp" in sys.argv[1:]:
+    from backend.mcp_server import run_stdio_mcp_server
+
+    run_stdio_mcp_server()
+    sys.exit(0)
+
+# Prevent --noconsole PyInstaller stdout/stderr=None errors in child libraries
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
 import uvicorn
 import webview
