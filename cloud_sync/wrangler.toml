@@ -4,7 +4,7 @@ compatibility_date = "2025-02-01"
 workers_dev = false
 
 routes = [
-  { pattern = "jobs.diginovatech.com/*", zone_name = "diginovatech.com" }
+  { pattern = "jobs.diginovatech.com", custom_domain = true }
 ]
 
 [[d1_databases]]
