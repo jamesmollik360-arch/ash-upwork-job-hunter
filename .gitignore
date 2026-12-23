@@ -21,6 +21,7 @@ cloud_sync/.wrangler/
 *.aab
 *.jks
 *.keystore
+keystore.properties
 
 # Secrets, local databases, runtime config, auth tokens & logs
 .env

@@ -138,12 +138,13 @@ class ApkSelfUpdater(
 
     private fun showUpdateAvailableDialog(release: ReleaseInfo) {
         val summary = buildString {
-            append("Current: v${BuildConfig.VERSION_NAME}  →  Latest: v${release.versionName}\n\n")
+            append("Current: v${BuildConfig.VERSION_NAME}  ->  Latest: v${release.versionName}\n\n")
             if (release.releaseNotes.isNotBlank()) {
                 append(release.releaseNotes.take(650))
             } else {
                 append("A newer version of Ash Upwork Job Hunter is ready to install.")
             }
+            append("\n\nNote: If upgrading from an older beta build and Android reports a package conflict, uninstall once and install the new APK fresh. Future updates will install automatically.")
         }
 
         val dialog = AlertDialog.Builder(activity)
@@ -266,7 +267,14 @@ class ApkSelfUpdater(
             }
             activity.startActivity(intent)
         } catch (e: Exception) {
-            Toast.makeText(activity, "Could not launch installer: ${e.message}", Toast.LENGTH_LONG).show()
+            AlertDialog.Builder(activity)
+                .setTitle("Could Not Install Update")
+                .setMessage(
+                    "Installer error: ${e.message}\n\n" +
+                        "If upgrading from an older beta build, uninstall once and install the new APK fresh — future updates will install automatically."
+                )
+                .setPositiveButton("OK", null)
+                .show()
         }
     }
 
