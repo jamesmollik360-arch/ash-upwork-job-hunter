@@ -308,6 +308,27 @@ def init_db() -> int:
                     created_at TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS cover_letter_chats (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    job_id TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    message TEXT NOT NULL,
+                    proposed_letter TEXT DEFAULT '',
+                    applied INTEGER NOT NULL DEFAULT 0,
+                    learned_rule_ids_json TEXT DEFAULT '[]',
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS chat_learned_rules (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    niche TEXT NOT NULL DEFAULT 'global',
+                    rule_text TEXT NOT NULL,
+                    source_job_id TEXT DEFAULT '',
+                    source_instruction TEXT DEFAULT '',
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT NOT NULL
+                );
+
                 CREATE INDEX IF NOT EXISTS idx_jobs_status_created ON jobs(status, created_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_rejected_at ON rejected_jobs(rejected_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_usage_bd_date ON api_usage(bd_date);
@@ -315,6 +336,8 @@ def init_db() -> int:
                 CREATE INDEX IF NOT EXISTS idx_proposals_status ON proposals(status, updated_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_hired_at ON hired_jobs(hired_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_past_work_niche ON past_work_links(niche);
+                CREATE INDEX IF NOT EXISTS idx_chat_job_id ON cover_letter_chats(job_id, id ASC);
+                CREATE INDEX IF NOT EXISTS idx_chat_rules_enabled ON chat_learned_rules(enabled, niche);
                 """
             )
             _migrate_jobs_columns(conn)
@@ -945,6 +968,7 @@ def get_usage_summary() -> dict[str, Any]:
                 "hired_jobs": conn.execute("SELECT COUNT(*) FROM hired_jobs").fetchone()[0],
                 "past_work_links": conn.execute("SELECT COUNT(*) FROM past_work_links WHERE enabled = 1").fetchone()[0],
                 "voice_snippets": conn.execute("SELECT COUNT(*) FROM voice_snippets").fetchone()[0],
+                "chat_learned_rules": conn.execute("SELECT COUNT(*) FROM chat_learned_rules WHERE enabled = 1").fetchone()[0],
             }
             return {
                 "bd_date": today_bd,
@@ -1881,6 +1905,219 @@ def delete_voice_snippet(snippet_id: int) -> bool:
         conn = _connect()
         try:
             cur = conn.execute("DELETE FROM voice_snippets WHERE id = ?", (snippet_id,))
+            conn.commit()
+            return cur.rowcount > 0
+        finally:
+            conn.close()
+
+
+# ---------------- Cover Letter AI Chat & Chat-Learned Rules ----------------
+
+def _row_to_chat_rule(row: sqlite3.Row) -> dict[str, Any]:
+    d = dict(row)
+    d["enabled"] = bool(d.get("enabled"))
+    return d
+
+
+def _hydrate_chat_row(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
+    d = dict(row)
+    d["applied"] = bool(d.get("applied"))
+    rule_ids = _safe_json_loads(d.pop("learned_rule_ids_json", "[]"), [])
+    clean_ids = [int(x) for x in rule_ids if str(x).isdigit()]
+    rules: list[dict[str, Any]] = []
+    if clean_ids:
+        placeholders = ",".join("?" for _ in clean_ids)
+        r_rows = conn.execute(
+            f"SELECT * FROM chat_learned_rules WHERE id IN ({placeholders}) ORDER BY id ASC",
+            clean_ids,
+        ).fetchall()
+        rules = [_row_to_chat_rule(r) for r in r_rows]
+    d["learned_rules"] = rules
+    return d
+
+
+def list_cover_letter_chat(job_id: str) -> list[dict[str, Any]]:
+    norm = normalize_id_for_lookup(job_id)
+    with _DB_LOCK:
+        conn = _connect()
+        try:
+            rows = conn.execute(
+                "SELECT * FROM cover_letter_chats WHERE job_id = ? ORDER BY id ASC",
+                (norm,),
+            ).fetchall()
+            return [_hydrate_chat_row(conn, r) for r in rows]
+        finally:
+            conn.close()
+
+
+def get_cover_letter_chat_message(msg_id: int) -> Optional[dict[str, Any]]:
+    with _DB_LOCK:
+        conn = _connect()
+        try:
+            row = conn.execute(
+                "SELECT * FROM cover_letter_chats WHERE id = ? LIMIT 1",
+                (int(msg_id),),
+            ).fetchone()
+            return _hydrate_chat_row(conn, row) if row else None
+        finally:
+            conn.close()
+
+
+def add_cover_letter_chat_message(
+    job_id: str,
+    role: str,
+    message: str,
+    proposed_letter: str = "",
+    learned_rule_ids: Optional[list[int]] = None,
+) -> dict[str, Any]:
+    norm = normalize_id_for_lookup(job_id)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with _DB_LOCK:
+        conn = _connect()
+        try:
+            cur = conn.execute(
+                """
+                INSERT INTO cover_letter_chats (
+                    job_id, role, message, proposed_letter, applied, learned_rule_ids_json, created_at
+                ) VALUES (?, ?, ?, ?, 0, ?, ?)
+                """,
+                (
+                    norm,
+                    role.strip().lower(),
+                    (message or "").strip(),
+                    (proposed_letter or "").strip(),
+                    json.dumps([int(x) for x in (learned_rule_ids or [])], ensure_ascii=False),
+                    now_iso,
+                ),
+            )
+            conn.commit()
+            row = conn.execute("SELECT * FROM cover_letter_chats WHERE id = ?", (cur.lastrowid,)).fetchone()
+            return _hydrate_chat_row(conn, row) if row else {}
+        finally:
+            conn.close()
+
+
+def mark_chat_message_applied(msg_id: int, job_id: str) -> Optional[dict[str, Any]]:
+    norm = normalize_id_for_lookup(job_id)
+    with _DB_LOCK:
+        conn = _connect()
+        try:
+            conn.execute(
+                "UPDATE cover_letter_chats SET applied = 1 WHERE id = ? AND job_id = ?",
+                (int(msg_id), norm),
+            )
+            conn.commit()
+            row = conn.execute(
+                "SELECT * FROM cover_letter_chats WHERE id = ? AND job_id = ?",
+                (int(msg_id), norm),
+            ).fetchone()
+            return _hydrate_chat_row(conn, row) if row else None
+        finally:
+            conn.close()
+
+
+def get_chat_counts_map() -> dict[str, int]:
+    with _DB_LOCK:
+        conn = _connect()
+        try:
+            rows = conn.execute(
+                "SELECT job_id, COUNT(*) as cnt FROM cover_letter_chats GROUP BY job_id"
+            ).fetchall()
+            return {str(r["job_id"]): int(r["cnt"]) for r in rows}
+        finally:
+            conn.close()
+
+
+def create_chat_learned_rule(
+    niche: str,
+    rule_text: str,
+    source_job_id: str = "",
+    source_instruction: str = "",
+) -> dict[str, Any]:
+    clean_niche = (niche or "global").strip() or "global"
+    if clean_niche.lower() in ("all", "general", "any", "global"):
+        clean_niche = "global"
+    clean_rule = (rule_text or "").strip()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    norm_job = normalize_id_for_lookup(source_job_id) if source_job_id else ""
+
+    with _DB_LOCK:
+        conn = _connect()
+        try:
+            existing = conn.execute(
+                """
+                SELECT * FROM chat_learned_rules
+                WHERE LOWER(niche) = LOWER(?) AND LOWER(rule_text) = LOWER(?)
+                LIMIT 1
+                """,
+                (clean_niche, clean_rule),
+            ).fetchone()
+            if existing:
+                if not existing["enabled"]:
+                    conn.execute("UPDATE chat_learned_rules SET enabled = 1 WHERE id = ?", (existing["id"],))
+                    conn.commit()
+                    existing = conn.execute(
+                        "SELECT * FROM chat_learned_rules WHERE id = ?", (existing["id"],)
+                    ).fetchone()
+                return _row_to_chat_rule(existing) if existing else {}
+
+            cur = conn.execute(
+                """
+                INSERT INTO chat_learned_rules (
+                    niche, rule_text, source_job_id, source_instruction, enabled, created_at
+                ) VALUES (?, ?, ?, ?, 1, ?)
+                """,
+                (clean_niche, clean_rule, norm_job, (source_instruction or "").strip()[:300], now_iso),
+            )
+            conn.commit()
+            row = conn.execute("SELECT * FROM chat_learned_rules WHERE id = ?", (cur.lastrowid,)).fetchone()
+            return _row_to_chat_rule(row) if row else {}
+        finally:
+            conn.close()
+
+
+def list_chat_learned_rules(only_enabled: bool = False, search: str = "") -> list[dict[str, Any]]:
+    with _DB_LOCK:
+        conn = _connect()
+        try:
+            where = []
+            params: list[Any] = []
+            if only_enabled:
+                where.append("enabled = 1")
+            if search.strip():
+                q = f"%{search.strip()}%"
+                where.append("(niche LIKE ? OR rule_text LIKE ? OR source_instruction LIKE ?)")
+                params.extend([q, q, q])
+            clause = f"WHERE {' AND '.join(where)}" if where else ""
+            rows = conn.execute(
+                f"SELECT * FROM chat_learned_rules {clause} ORDER BY id DESC",
+                params,
+            ).fetchall()
+            return [_row_to_chat_rule(r) for r in rows]
+        finally:
+            conn.close()
+
+
+def toggle_chat_learned_rule(rule_id: int, enabled: bool) -> Optional[dict[str, Any]]:
+    with _DB_LOCK:
+        conn = _connect()
+        try:
+            conn.execute(
+                "UPDATE chat_learned_rules SET enabled = ? WHERE id = ?",
+                (1 if enabled else 0, int(rule_id)),
+            )
+            conn.commit()
+            row = conn.execute("SELECT * FROM chat_learned_rules WHERE id = ?", (int(rule_id),)).fetchone()
+            return _row_to_chat_rule(row) if row else None
+        finally:
+            conn.close()
+
+
+def delete_chat_learned_rule(rule_id: int) -> bool:
+    with _DB_LOCK:
+        conn = _connect()
+        try:
+            cur = conn.execute("DELETE FROM chat_learned_rules WHERE id = ?", (int(rule_id),))
             conn.commit()
             return cur.rowcount > 0
         finally:

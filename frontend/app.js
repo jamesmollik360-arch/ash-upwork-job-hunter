@@ -22,16 +22,23 @@ const SVG_ICONS = {
   paperclip: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>`,
   eye: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>`,
   messageSquare: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`,
+  send: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>`,
+  x: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`,
+  refresh: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>`,
   trophy: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>`,
 };
 
 const state = {
   activeTab: "feed",
+  activeDetailMode: "details",
   activeProposalSubView: "tracker",
   activeTrainingSubtab: "hired",
   jobs: [],
   selectedJobId: null,
   selectedJob: null,
+  chatMessages: [],
+  chatSending: false,
+  chatLearnedRules: [],
   proposals: [],
   savedJobs: [],
   hiredJobs: [],
@@ -379,6 +386,11 @@ function connectSSE() {
     if (state.activeTab === "feed") loadJobs("feed");
     showToast(`Rescued job ready: ${(payload.job?.title || "").slice(0, 50)}`, 4500);
   });
+  es.addEventListener("chat_rules_updated", (e) => {
+    const payload = JSON.parse(e.data);
+    if (payload.usage) renderUsage(payload.usage);
+    if (state.activeTab === "training") loadTrainingCenter();
+  });
   es.addEventListener("sync_progress", (e) => {
     const payload = JSON.parse(e.data);
     renderSyncState(payload);
@@ -643,7 +655,7 @@ function renderUsage(usage) {
   document.getElementById("badge-feed").textContent = c.feed ?? 0;
   document.getElementById("badge-saved").textContent = (c.proposals || 0) + (c.saved_applied || 0);
   document.getElementById("badge-portfolio").textContent = (c.portfolio_items || 0) + (c.past_work_links || 0);
-  document.getElementById("badge-training").textContent = (c.hired_jobs || 0) + (c.training_examples || 0) + (c.style_rules || 0);
+  document.getElementById("badge-training").textContent = (c.hired_jobs || 0) + (c.training_examples || 0) + (c.style_rules || 0) + (c.chat_learned_rules || 0);
   document.getElementById("badge-rejected").textContent = (c.rejected_local || 0) + (c.rejected_ai || 0);
   document.getElementById("stat-seen-total").textContent = c.seen_total ?? 0;
 
@@ -814,6 +826,7 @@ function renderJobQueue() {
 function selectJob(jobId, openMobileDetail = false) {
   const job = state.jobs.find((j) => j.job_id === jobId);
   if (!job) return;
+  const changed = state.selectedJobId !== job.job_id;
   state.selectedJobId = job.job_id;
   state.selectedJob = job;
 
@@ -822,10 +835,238 @@ function selectJob(jobId, openMobileDetail = false) {
   });
 
   renderJobDetail(job);
+  if (changed) {
+    setDetailMode("details", false);
+    loadJobChat(job.job_id);
+  }
   if (openMobileDetail) {
     document.getElementById("view-jobs").classList.add("mobile-showing-detail");
   }
 }
+
+function setDetailMode(mode, fetchIfChat = true) {
+  state.activeDetailMode = mode === "chat" ? "chat" : "details";
+  document.querySelectorAll(".detail-mode-tab").forEach((b) => {
+    b.classList.toggle("active", b.dataset.detailmode === state.activeDetailMode);
+  });
+  document.getElementById("detail-pane-info").classList.toggle("hidden", state.activeDetailMode !== "details");
+  document.getElementById("detail-pane-chat").classList.toggle("hidden", state.activeDetailMode !== "chat");
+  if (state.activeDetailMode === "chat" && state.selectedJob) {
+    updateChatContextHeader();
+    if (fetchIfChat) loadJobChat(state.selectedJob.job_id);
+    setTimeout(() => document.getElementById("chat-input-box")?.focus(), 40);
+  }
+}
+
+function updateChatBadge(count) {
+  const badge = document.getElementById("detail-chat-badge");
+  if (!badge) return;
+  const n = Number(count || 0);
+  badge.textContent = String(n);
+  badge.classList.toggle("hidden", n <= 0);
+  if (state.selectedJob) state.selectedJob.chat_count = n;
+}
+
+function updateChatContextHeader() {
+  const job = state.selectedJob;
+  if (!job) return;
+  const titleEl = document.getElementById("chat-ctx-title");
+  const metaEl = document.getElementById("chat-ctx-meta");
+  const txt = (document.getElementById("detail-cover-letter")?.value || job.cover_letter || "").trim();
+  const words = txt ? txt.split(/\s+/).length : 0;
+  if (titleEl) titleEl.textContent = job.title || "Selected Job";
+  if (metaEl) {
+    const parts = [job.budget_text || "Budget N/A", job.niche || "General", `Current draft: ${words} words`];
+    metaEl.textContent = parts.join(" · ");
+  }
+}
+
+async function loadJobChat(jobId) {
+  if (!jobId) return;
+  try {
+    const res = await apiFetch(`/api/jobs/${encodeURIComponent(jobId)}/chat`);
+    if (state.selectedJobId !== jobId) return;
+    state.chatMessages = res.messages || [];
+    updateChatBadge(res.count ?? state.chatMessages.length);
+    updateChatContextHeader();
+    renderChatMessages();
+  } catch (_e) {
+    state.chatMessages = [];
+    updateChatBadge(0);
+    renderChatMessages();
+  }
+}
+
+function renderChatMessages() {
+  const box = document.getElementById("chat-messages-list");
+  if (!box) return;
+  if (!state.chatMessages.length && !state.chatSending) {
+    box.innerHTML = `
+      <div class="chat-empty-state">
+        <div class="chat-empty-title">Refine this cover letter with AI Chat</div>
+        <p class="meta-text" style="line-height:1.55;">
+          Ask for tweaks across multiple turns (tone, length, portfolio links, or rate).
+          Click <strong>Apply to Draft &amp; Train AI</strong> to save any revision, and reusable preferences will be learned automatically for future jobs.
+        </p>
+      </div>`;
+    return;
+  }
+
+  let html = state.chatMessages
+    .map((m) => {
+      if (m.role === "user") {
+        return `
+          <div class="chat-row chat-row-user">
+            <div class="chat-bubble chat-bubble-user">${escapeHtml(m.message)}</div>
+          </div>`;
+      }
+
+      const proposed = (m.proposed_letter || "").trim();
+      const pWords = proposed ? proposed.split(/\s+/).length : 0;
+      const draftCard = proposed
+        ? `
+          <div class="chat-draft-card">
+            <div class="chat-draft-head">
+              <span class="chat-draft-label">Proposed Cover Letter · ${pWords} words</span>
+              <div class="btn-group">
+                <button type="button" class="btn btn-outline btn-xs" onclick="copyChatDraft(${m.id})">${SVG_ICONS.copy} Copy</button>
+                <button type="button" class="btn ${m.applied ? "btn-soft-green" : "btn-primary"} btn-xs" ${m.applied ? "disabled" : ""} onclick="applyChatDraft(${m.id}, this)">
+                  ${m.applied ? `${SVG_ICONS.check} Applied` : `${SVG_ICONS.sparkles} Apply to Draft &amp; Train AI`}
+                </button>
+              </div>
+            </div>
+            <div class="chat-draft-body">${escapeHtml(proposed)}</div>
+          </div>`
+        : "";
+
+      const rules = (m.learned_rules || []).filter((r) => r && r.id);
+      const pillsHtml = rules.length
+        ? `<div class="chat-learned-pills">${rules
+            .map(
+              (r) => `
+              <span class="learned-rule-pill" data-rule-id="${r.id}">
+                <span><strong>Rule Learned (${escapeHtml(r.niche || "global")}):</strong> ${escapeHtml(r.rule_text)}</span>
+                <button type="button" class="rule-dismiss-btn" title="Dismiss rule (one-off for this job only)" onclick="dismissLearnedRule(${r.id}, this)">${SVG_ICONS.x}</button>
+              </span>`
+            )
+            .join("")}</div>`
+        : "";
+
+      return `
+        <div class="chat-row chat-row-assistant">
+          <div class="chat-bubble chat-bubble-assistant">
+            <div>${escapeHtml(m.message)}</div>
+            ${draftCard}
+          </div>
+          ${pillsHtml}
+        </div>`;
+    })
+    .join("");
+
+  if (state.chatSending) {
+    html += `
+      <div class="chat-row chat-row-assistant">
+        <div class="chat-bubble chat-bubble-assistant chat-bubble-thinking">Thinking &amp; refining draft...</div>
+      </div>`;
+  }
+
+  box.innerHTML = html;
+  box.scrollTop = box.scrollHeight;
+}
+
+async function sendJobChatMessage(overrideText = null) {
+  if (!state.selectedJob || state.chatSending) return;
+  const input = document.getElementById("chat-input-box");
+  const msg = (overrideText !== null ? overrideText : input.value).trim();
+  if (!msg) return;
+
+  const jobId = state.selectedJob.job_id;
+  const currentLetter = document.getElementById("detail-cover-letter")?.value || state.selectedJob.cover_letter || "";
+  if (overrideText === null) input.value = "";
+
+  // Optimistic user bubble
+  state.chatMessages.push({ id: -Date.now(), job_id: jobId, role: "user", message: msg, proposed_letter: "", applied: false, learned_rules: [] });
+  state.chatSending = true;
+  document.getElementById("btn-chat-send").disabled = true;
+  renderChatMessages();
+
+  try {
+    const res = await apiFetch(`/api/jobs/${encodeURIComponent(jobId)}/chat`, {
+      method: "POST",
+      body: JSON.stringify({ message: msg, current_cover_letter: currentLetter }),
+    });
+    // Replace optimistic turn with persisted user + assistant messages
+    state.chatMessages.pop();
+    if (res.user_message) state.chatMessages.push(res.user_message);
+    if (res.assistant_message) state.chatMessages.push(res.assistant_message);
+    updateChatBadge(state.chatMessages.length);
+    if (res.usage) renderUsage(res.usage);
+    if ((res.learned_rules || []).length > 0) {
+      showToast(`Learned ${res.learned_rules.length} reusable rule(s) for future jobs.`);
+    }
+  } catch (e) {
+    state.chatMessages.pop();
+    if (overrideText === null) input.value = msg;
+    showToast(`Chat error: ${e.message}`, 4500);
+  } finally {
+    state.chatSending = false;
+    document.getElementById("btn-chat-send").disabled = false;
+    renderChatMessages();
+  }
+}
+
+window.copyChatDraft = function (msgId) {
+  const m = state.chatMessages.find((x) => x.id === msgId);
+  if (m && m.proposed_letter) copyToClipboard(m.proposed_letter, "Proposed cover letter copied.");
+};
+
+window.applyChatDraft = async function (msgId, btnEl) {
+  if (!state.selectedJob) return;
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.innerHTML = `${SVG_ICONS.refresh} Applying...`;
+  }
+  try {
+    const res = await apiFetch(`/api/jobs/${encodeURIComponent(state.selectedJob.job_id)}/chat/${msgId}/apply`, {
+      method: "POST",
+    });
+    if (res.job) {
+      state.selectedJob = res.job;
+      const idx = state.jobs.findIndex((j) => j.job_id === res.job.job_id);
+      if (idx !== -1) state.jobs[idx] = { ...state.jobs[idx], ...res.job };
+      document.getElementById("detail-cover-letter").value = res.job.cover_letter || "";
+      updateCoverLetterStats();
+      updateChatContextHeader();
+    }
+    const mIdx = state.chatMessages.findIndex((x) => x.id === msgId);
+    if (mIdx !== -1 && res.message) state.chatMessages[mIdx] = res.message;
+    if (res.usage) renderUsage(res.usage);
+    renderChatMessages();
+    showToast("Applied to draft, trained AI & synced to mobile!");
+  } catch (e) {
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.innerHTML = `${SVG_ICONS.sparkles} Apply to Draft &amp; Train AI`;
+    }
+    showToast(`Apply failed: ${e.message}`, 4500);
+  }
+};
+
+window.dismissLearnedRule = async function (ruleId, btnEl) {
+  try {
+    const res = await apiFetch(`/api/training/rules/${ruleId}`, { method: "DELETE" });
+    if (res.usage) renderUsage(res.usage);
+    state.chatMessages.forEach((m) => {
+      if (Array.isArray(m.learned_rules)) {
+        m.learned_rules = m.learned_rules.filter((r) => r.id !== ruleId);
+      }
+    });
+    if (btnEl) btnEl.closest(".learned-rule-pill")?.remove();
+    showToast("Rule dismissed (kept as one-off for this job).");
+  } catch (e) {
+    showToast(`Could not dismiss rule: ${e.message}`, 4000);
+  }
+};
 
 function renderJobDetail(job) {
   document.getElementById("detail-empty").classList.add("hidden");
@@ -943,6 +1184,8 @@ function renderJobDetail(job) {
   // Cover Letter
   document.getElementById("detail-cover-letter").value = job.cover_letter || "";
   updateCoverLetterStats();
+  updateChatBadge(job.chat_count || 0);
+  updateChatContextHeader();
 
   // Screening Answers
   const screening = job.screening_answers || [];
@@ -1493,6 +1736,7 @@ async function loadTrainingCenter() {
       : document.getElementById("examples-search-input")?.value.trim()) || "";
   const res = await apiFetch(`/api/training/overview?q=${encodeURIComponent(q)}`);
   state.styleRules = res.style_rules || [];
+  state.chatLearnedRules = res.chat_learned_rules || [];
   state.playbooks = res.playbooks || [];
   state.trainingExamples = res.examples || [];
   state.hiredJobs = res.hired_jobs || [];
@@ -1501,6 +1745,7 @@ async function loadTrainingCenter() {
   if (res.usage) renderUsage(res.usage);
 
   renderHiredJobs();
+  renderChatLearnedRules();
   renderStyleRules();
   renderPlaybooks();
   renderTrainingExamples();
@@ -1586,6 +1831,49 @@ window.deleteHiredJobItem = async function (contractId) {
 window.deleteVoiceSnippetItem = async function (id) {
   await apiFetch(`/api/voice-snippets/${id}`, { method: "DELETE" });
   await loadTrainingCenter();
+};
+
+function renderChatLearnedRules() {
+  const box = document.getElementById("chat-learned-rules-list");
+  const cnt = document.getElementById("chat-rules-count");
+  if (cnt) cnt.textContent = String(state.chatLearnedRules.length);
+  if (!box) return;
+  if (!state.chatLearnedRules.length) {
+    box.innerHTML = `<div class="meta-text">No rules learned from AI Chat yet. Whenever you state a reusable preference in a job's AI Chat tab, it will appear here automatically.</div>`;
+    return;
+  }
+  box.innerHTML = state.chatLearnedRules
+    .map(
+      (r) => `
+      <div class="panel-card ${r.enabled ? "" : "disabled-item"}" style="background:var(--bg-surface);">
+        <div class="panel-header-row" style="margin-bottom:4px;">
+          <div class="btn-group">
+            <label class="toggle-row">
+              <input type="checkbox" ${r.enabled ? "checked" : ""} onchange="toggleChatLearnedRule(${r.id}, this.checked)" />
+              <span class="tag">${escapeHtml(r.niche === "global" ? "Global" : r.niche)}</span>
+            </label>
+            <span class="meta-text">${escapeHtml((r.created_at || "").slice(0, 10))}</span>
+          </div>
+          <button class="btn btn-danger-ghost btn-xs" onclick="deleteChatLearnedRuleItem(${r.id})">Delete</button>
+        </div>
+        <div class="text-sm">${escapeHtml(r.rule_text)}</div>
+        ${r.source_instruction ? `<div class="meta-text mt-8">From chat: "${escapeHtml(r.source_instruction)}"</div>` : ""}
+      </div>`
+    )
+    .join("");
+}
+
+window.toggleChatLearnedRule = async function (id, enabled) {
+  const res = await apiFetch(`/api/training/rules/${id}`, { method: "PATCH", body: JSON.stringify({ enabled }) });
+  if (res.usage) renderUsage(res.usage);
+  await loadTrainingCenter();
+};
+
+window.deleteChatLearnedRuleItem = async function (id) {
+  const res = await apiFetch(`/api/training/rules/${id}`, { method: "DELETE" });
+  if (res.usage) renderUsage(res.usage);
+  await loadTrainingCenter();
+  showToast("Learned chat rule deleted.");
 };
 
 function renderStyleRules() {
@@ -1961,28 +2249,29 @@ function bindUIEvents() {
   document.getElementById("btn-copy-all-screening").addEventListener("click", () => {
     if (state.selectedJob) copyToClipboard((state.selectedJob.screening_answers || []).join("\n\n"), "Screening answers copied.");
   });
-  document.getElementById("btn-regenerate").addEventListener("click", async () => {
-    if (!state.selectedJob) return;
-    const noteInput = document.getElementById("regen-note-input");
-    const btn = document.getElementById("btn-regenerate");
-    btn.disabled = true;
-    btn.innerHTML = `${SVG_ICONS.sparkles} Regenerating...`;
-    try {
-      const res = await apiFetch(`/api/jobs/${encodeURIComponent(state.selectedJob.job_id)}/regenerate`, {
-        method: "POST",
-        body: JSON.stringify({ custom_note: noteInput.value.trim() }),
-      });
-      state.selectedJob = res.job;
-      if (res.usage) renderUsage(res.usage);
-      renderJobDetail(res.job);
-      noteInput.value = "";
-      showToast("Cover letter regenerated.");
-    } catch (e) {
-      showToast(`Regenerate failed: ${e.message}`, 4500);
-    } finally {
-      btn.disabled = false;
-      btn.innerHTML = `${SVG_ICONS.sparkles} Regenerate`;
+  document.getElementById("btn-open-ai-chat").addEventListener("click", () => setDetailMode("chat", true));
+  document.querySelectorAll(".detail-mode-tab").forEach((btn) => {
+    btn.addEventListener("click", () => setDetailMode(btn.dataset.detailmode, true));
+  });
+  document.getElementById("btn-chat-send").addEventListener("click", () => sendJobChatMessage());
+  document.getElementById("chat-input-box").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      sendJobChatMessage();
     }
+  });
+  document.querySelectorAll(".chat-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      const prompt = chip.dataset.prompt || "";
+      const autoSend = chip.dataset.send === "1";
+      const inp = document.getElementById("chat-input-box");
+      if (autoSend) {
+        sendJobChatMessage(prompt);
+      } else {
+        inp.value = prompt;
+        inp.focus();
+      }
+    });
   });
 
   document.getElementById("btn-fix-portfolio").addEventListener("click", openFixPortfolioModal);

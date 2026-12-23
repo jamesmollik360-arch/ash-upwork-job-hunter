@@ -30,10 +30,13 @@ from backend.config_manager import (
     verify_pin,
 )
 from backend.database import (
+    add_cover_letter_chat_message,
+    create_chat_learned_rule,
     create_portfolio_item,
     create_portfolio_rule,
     create_style_rule,
     create_training_example,
+    delete_chat_learned_rule,
     delete_hired_job,
     delete_niche_playbook,
     delete_past_work_link,
@@ -43,11 +46,15 @@ from backend.database import (
     delete_style_rule,
     delete_training_example,
     delete_voice_snippet,
+    get_chat_counts_map,
+    get_cover_letter_chat_message,
     get_job_by_id,
     get_portfolio_item,
     get_proposal,
     get_usage_summary,
     init_db,
+    list_chat_learned_rules,
+    list_cover_letter_chat,
     list_hired_jobs,
     list_jobs,
     list_niche_playbooks,
@@ -59,6 +66,8 @@ from backend.database import (
     list_style_rules,
     list_training_examples,
     list_voice_snippets,
+    mark_chat_message_applied,
+    toggle_chat_learned_rule,
     toggle_portfolio_rule,
     update_job_content,
     update_job_status,
@@ -73,6 +82,7 @@ from backend.database import (
 from backend.filters import strip_em_dashes
 from backend.gemini_service import (
     analyze_job_with_gemini,
+    chat_refine_cover_letter,
     summarize_edit_with_gemini,
     test_gemini_connection,
 )
@@ -90,6 +100,7 @@ from backend.cloud_sync import CloudSyncManager
 from backend.training_engine import (
     extract_urls_from_text,
     infer_job_keywords,
+    refresh_training_index,
     replace_links_in_cover_letter,
 )
 from backend.updater_bridge import (
@@ -300,6 +311,15 @@ class JobPatchPayload(BaseModel):
 
 class RegeneratePayload(BaseModel):
     custom_note: str = ""
+
+
+class ChatSendPayload(BaseModel):
+    message: str
+    current_cover_letter: Optional[str] = None
+
+
+class ChatRuleTogglePayload(BaseModel):
+    enabled: bool
 
 
 class OpenUrlPayload(BaseModel):
@@ -529,7 +549,11 @@ async def api_list_jobs(
     tab: str = Query("feed", pattern="^(feed|saved_applied|all|new|saved|applied|dismissed)$"),
     q: str = Query(""),
 ):
-    return {"jobs": list_jobs(status_filter=tab, search=q), "usage": get_usage_summary()}
+    jobs = list_jobs(status_filter=tab, search=q)
+    chat_counts = get_chat_counts_map()
+    for j in jobs:
+        j["chat_count"] = chat_counts.get(j["job_id"], 0)
+    return {"jobs": jobs, "usage": get_usage_summary()}
 
 
 @app.get("/api/jobs/{job_id}")
@@ -616,6 +640,153 @@ async def api_regenerate_job(job_id: str, body: RegeneratePayload):
     broadcast_event("job_updated", {"job": updated, "usage": usage_summary})
     cloud_sync_manager.trigger_push_async(full_snapshot=True)
     return {"job": updated, "usage": usage_summary}
+
+
+# ---------------- Multi-Turn Cover Letter AI Chat Endpoints ----------------
+
+@app.get("/api/jobs/{job_id}/chat")
+async def api_get_job_chat(job_id: str):
+    job = get_job_by_id(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    msgs = list_cover_letter_chat(job_id)
+    return {"job_id": job["job_id"], "messages": msgs, "count": len(msgs)}
+
+
+@app.post("/api/jobs/{job_id}/chat")
+async def api_send_job_chat(job_id: str, body: ChatSendPayload):
+    job = get_job_by_id(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    user_msg = (body.message or "").strip()
+    if not user_msg:
+        raise HTTPException(status_code=400, detail="Message cannot be empty.")
+
+    prior_history = list_cover_letter_chat(job_id)
+    saved_user_msg = add_cover_letter_chat_message(job_id, "user", user_msg)
+
+    try:
+        chat_resp, usage = await asyncio.to_thread(
+            chat_refine_cover_letter,
+            job,
+            prior_history,
+            user_msg,
+            body.current_cover_letter if body.current_cover_letter is not None else (job.get("cover_letter") or ""),
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    saved_rules: list[dict[str, Any]] = []
+    rule_ids: list[int] = []
+    for lr in chat_resp.learned_rules:
+        r = create_chat_learned_rule(
+            niche=lr.niche,
+            rule_text=lr.rule,
+            source_job_id=job["job_id"],
+            source_instruction=user_msg,
+        )
+        if r and r.get("id"):
+            saved_rules.append(r)
+            rule_ids.append(int(r["id"]))
+
+    saved_ai_msg = add_cover_letter_chat_message(
+        job_id=job["job_id"],
+        role="assistant",
+        message=chat_resp.assistant_reply,
+        proposed_letter=chat_resp.updated_cover_letter or "",
+        learned_rule_ids=rule_ids,
+    )
+    usage_summary = get_usage_summary()
+    if saved_rules:
+        refresh_training_index()
+        broadcast_event("chat_rules_updated", {"rules": saved_rules, "usage": usage_summary})
+
+    return {
+        "user_message": saved_user_msg,
+        "assistant_message": saved_ai_msg,
+        "learned_rules": saved_rules,
+        "usage": usage_summary,
+    }
+
+
+@app.post("/api/jobs/{job_id}/chat/{msg_id}/apply")
+async def api_apply_job_chat_draft(job_id: str, msg_id: int):
+    job = get_job_by_id(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    msg = get_cover_letter_chat_message(msg_id)
+    if not msg or msg.get("job_id") != job["job_id"]:
+        raise HTTPException(status_code=404, detail="Chat message not found")
+    proposed = strip_em_dashes(str(msg.get("proposed_letter") or "")).strip()
+    if not proposed:
+        raise HTTPException(status_code=400, detail="This message does not contain a proposed cover letter.")
+
+    original_letter = (job.get("cover_letter") or job.get("original_cover_letter") or "").strip()
+
+    # Find the immediately preceding user instruction to capture rich training feedback
+    all_msgs = list_cover_letter_chat(job["job_id"])
+    user_feedback = ""
+    for m in all_msgs:
+        if int(m["id"]) >= int(msg_id):
+            break
+        if m.get("role") == "user":
+            user_feedback = str(m.get("message") or "").strip()
+
+    updated_job = update_job_content(job["job_id"], cover_letter=proposed) or job
+    applied_msg = mark_chat_message_applied(msg_id, job["job_id"])
+
+    niche = (job.get("niche") or "General").strip() or "General"
+    keywords = infer_job_keywords(job)
+    portfolio_used = ", ".join(extract_urls_from_text(proposed))
+    change_summary = (
+        f"AI Chat refinement: {user_feedback[:180]}"
+        if user_feedback
+        else "Refined via AI Chat"
+    )
+    example = create_training_example(
+        job_id=job["job_id"],
+        job_title=job.get("title", ""),
+        niche=niche,
+        job_keywords=keywords,
+        original_ai_draft=original_letter,
+        user_final_letter=proposed,
+        portfolio_used=portfolio_used,
+        change_summary=change_summary,
+    )
+    index_stats = refresh_training_index()
+    usage_summary = get_usage_summary()
+    broadcast_event("job_updated", {"job": updated_job, "usage": usage_summary})
+    cloud_sync_manager.trigger_push_async(full_snapshot=True)
+    return {
+        "ok": True,
+        "job": updated_job,
+        "message": applied_msg,
+        "example": example,
+        "index_stats": index_stats,
+        "usage": usage_summary,
+    }
+
+
+@app.get("/api/training/rules")
+async def api_list_chat_learned_rules(q: str = Query("")):
+    return {"rules": list_chat_learned_rules(search=q), "usage": get_usage_summary()}
+
+
+@app.patch("/api/training/rules/{rule_id}")
+async def api_toggle_chat_learned_rule(rule_id: int, body: ChatRuleTogglePayload):
+    updated = toggle_chat_learned_rule(rule_id, body.enabled)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Rule not found")
+    refresh_training_index()
+    return {"rule": updated, "usage": get_usage_summary()}
+
+
+@app.delete("/api/training/rules/{rule_id}")
+async def api_delete_chat_learned_rule(rule_id: int):
+    if not delete_chat_learned_rule(rule_id):
+        raise HTTPException(status_code=404, detail="Rule not found")
+    refresh_training_index()
+    return {"deleted": True, "usage": get_usage_summary()}
 
 
 @app.get("/api/rejected")
@@ -1163,6 +1334,7 @@ async def api_save_and_train(job_id: str, body: SaveAndTrainPayload):
 async def api_training_overview(q: str = Query("")):
     return {
         "style_rules": list_style_rules(),
+        "chat_learned_rules": list_chat_learned_rules(search=q),
         "playbooks": list_niche_playbooks(),
         "examples": list_training_examples(search=q),
         "hired_jobs": list_hired_jobs(search=q),

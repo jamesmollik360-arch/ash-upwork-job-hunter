@@ -23,6 +23,7 @@ from typing import Any
 
 from backend.database import (
     increment_portfolio_rule_hit,
+    list_chat_learned_rules,
     list_hired_jobs,
     list_niche_playbooks,
     list_past_work_links,
@@ -293,6 +294,34 @@ def build_learned_context_for_job(job: dict[str, Any], increment_hits: bool = Tr
     # 3. Active Writing & Style Rules
     active_style_rules = list_style_rules(only_enabled=True)
 
+    # 3.5 Active Rules Learned from Cover Letter AI Chat (matching niche or global, deduplicated & capped)
+    inferred_niche, _ = infer_niche_and_keywords(
+        str(job.get("title") or ""),
+        str(job.get("description") or ""),
+        preferred_niche=str(job.get("niche") or ""),
+    )
+    inferred_niche_low = inferred_niche.lower()
+    existing_rule_keys = {str(sr.get("rule_text") or "").strip().lower() for sr in active_style_rules}
+    niche_chat_rules: list[dict[str, Any]] = []
+    global_chat_rules: list[dict[str, Any]] = []
+    for cr in list_chat_learned_rules(only_enabled=True):
+        rtext = str(cr.get("rule_text") or "").strip()
+        if not rtext or rtext.lower() in existing_rule_keys:
+            continue
+        cr_niche = str(cr.get("niche") or "global").strip().lower()
+        if cr_niche == "global":
+            existing_rule_keys.add(rtext.lower())
+            global_chat_rules.append(cr)
+        elif (
+            cr_niche == inferred_niche_low
+            or cr_niche in job_text_lower
+            or (inferred_niche_low != "general" and inferred_niche_low in cr_niche)
+        ):
+            existing_rule_keys.add(rtext.lower())
+            niche_chat_rules.append(cr)
+    # Prioritize niche-specific chat rules first, then global rules; cap at 12 to keep prompt tokens lean
+    matched_chat_rules = (niche_chat_rules + global_chat_rules)[:12]
+
     # 4. Matching Niche Playbooks
     matched_playbooks: list[tuple[float, dict[str, Any]]] = []
     for pb in list_niche_playbooks(only_enabled=True):
@@ -424,6 +453,13 @@ def build_learned_context_for_job(job: dict[str, Any], increment_hits: bool = Tr
             lines.append(f"- [{sr['category'].upper()}] {sr['title']}: {sr['rule_text']}")
         sections.append("\n".join(lines))
 
+    if matched_chat_rules:
+        lines = ["LEARNED PREFERENCES FROM COVER LETTER AI CHAT (OBEY STRICTLY):"]
+        for cr in matched_chat_rules:
+            scope = "GLOBAL" if str(cr.get("niche") or "global").lower() == "global" else str(cr.get("niche"))
+            lines.append(f"- [{scope}] {cr['rule_text']}")
+        sections.append("\n".join(lines))
+
     if top_hired:
         lines = ["PROVEN WINNING PROPOSALS (HIRED JOBS — HIGHEST WEIGHT FEW-SHOT REFERENCE):"]
         for idx, h in enumerate(top_hired, start=1):
@@ -472,6 +508,7 @@ def build_learned_context_for_job(job: dict[str, Any], increment_hits: bool = Tr
         "ai_allowed": ai_allowed,
         "detected_niche": detected_niche,
         "matched_rules": top_rules,
+        "matched_chat_rules": matched_chat_rules,
         "matched_hired": top_hired,
         "matched_past_links": top_past_links,
         "recommended_items": recommended_items,
@@ -479,6 +516,19 @@ def build_learned_context_for_job(job: dict[str, Any], increment_hits: bool = Tr
         "few_shot_examples": top_examples,
         "voice_snippets": top_snippets,
         "prompt_block": prompt_block,
+    }
+
+
+def refresh_training_index() -> dict[str, int]:
+    """
+    Validate & return current counts of the live $0 TF-IDF retrieval corpus.
+    Because `build_learned_context_for_job` scores live SQLite rows on demand,
+    newly applied chat edits and learned rules take effect immediately on the next call.
+    """
+    return {
+        "training_examples": len(list_training_examples(limit=200)),
+        "chat_learned_rules": len(list_chat_learned_rules(only_enabled=True)),
+        "style_rules": len(list_style_rules(only_enabled=True)),
     }
 
 

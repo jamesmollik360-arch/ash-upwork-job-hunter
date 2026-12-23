@@ -21,10 +21,10 @@ from google.genai import types
 from pydantic import BaseModel, Field
 
 from backend.config_manager import load_config
-from backend.database import record_api_usage
+from backend.database import list_portfolio_items, record_api_usage
 from backend.filters import strip_em_dashes
 from backend.paths import get_training_file
-from backend.training_engine import build_learned_context_for_job, local_diff_summary
+from backend.training_engine import build_learned_context_for_job, is_ai_video_job, local_diff_summary
 
 
 class GeminiJobAnalysis(BaseModel):
@@ -389,6 +389,150 @@ def test_gemini_connection(api_key: str, model: str) -> dict[str, Any]:
         "reply": reply,
         "cost_usd": usage["cost_usd"],
     }
+
+
+class LearnedChatRule(BaseModel):
+    niche: str = Field(
+        default="global",
+        description=(
+            "Use 'global' if the preference applies to all cover letters, or a specific niche name "
+            "(e.g., 'Wedding Video Editing', 'Documentary', 'Short-Form', 'Podcast') if niche-specific."
+        ),
+    )
+    rule: str = Field(
+        description="Concise, actionable reusable rule ONLY if the user gave a repeatable style, portfolio, tone, or pricing preference."
+    )
+
+
+class GeminiChatResponse(BaseModel):
+    assistant_reply: str = Field(
+        description="Short, friendly explanation of what was changed in the cover letter, or a concise direct answer if the user only asked a question."
+    )
+    updated_cover_letter: Optional[str] = Field(
+        default=None,
+        description=(
+            "Full updated English cover letter text (zero em dashes, real verified portfolio links from the user's portfolio library ONLY, "
+            "natural Nova human voice, no bullets/labeled link prefixes, ends with 'Thanks,\\nNova'), "
+            "or null if the user only asked a question without requesting a rewrite."
+        ),
+    )
+    learned_rules: list[LearnedChatRule] = Field(
+        default_factory=list,
+        description=(
+            "Extract 0-2 concise reusable rules ONLY if the user gave a repeatable preference for future jobs "
+            "(style, tone, portfolio selection, wording, or pricing). Return an empty list if the instruction was purely one-off for this single job."
+        ),
+    )
+
+
+def chat_refine_cover_letter(
+    job: dict[str, Any],
+    history: list[dict[str, Any]],
+    user_message: str,
+    current_cover_letter: str = "",
+    api_key: Optional[str] = None,
+    model: Optional[str] = None,
+) -> tuple[GeminiChatResponse, dict[str, Any]]:
+    """
+    Multi-turn cover letter refinement chat using Gemini Structured JSON output.
+    Shares the exact static system_instruction prefix for implicit context caching.
+    """
+    cfg = load_config()
+    key = (api_key or cfg.gemini_api_key or "").strip()
+    use_model = (model or cfg.gemini_model or "gemini-2.5-flash").strip()
+    if not key:
+        raise RuntimeError("Gemini API key is not configured. Please add it in Settings.")
+
+    ai_allowed = is_ai_video_job(job)
+    portfolio_items = list_portfolio_items(include_ai=ai_allowed)
+    learned = build_learned_context_for_job(job, increment_hits=False)
+
+    portfolio_lines = [
+        f"- [{it.get('niche', 'General')} | {it.get('item_type', 'folder')}] {it.get('title', '')}: {it.get('url', '')}"
+        for it in portfolio_items[:45]
+    ]
+
+    history_turns = []
+    for turn in (history or [])[-12:]:
+        role_lbl = "USER" if turn.get("role") == "user" else "ASSISTANT"
+        entry = f"{role_lbl}: {turn.get('message', '')}"
+        if turn.get("proposed_letter"):
+            entry += f"\n  [Proposed Cover Letter]:\n  {turn['proposed_letter']}"
+        history_turns.append(entry)
+
+    active_draft = (current_cover_letter or job.get("cover_letter") or "").strip()
+    job_context = {
+        "job_id": job.get("job_id"),
+        "title": job.get("title"),
+        "niche": job.get("niche") or learned.get("detected_niche") or "General",
+        "budget": job.get("budget_text"),
+        "country": job.get("country"),
+        "bangla_summary": job.get("bangla_summary_bullets", []),
+        "screening_questions": job.get("screening_questions", []),
+        "description": (job.get("description") or "")[:3500],
+    }
+
+    prompt_parts = [
+        "MODE: MULTI-TURN COVER LETTER REFINEMENT CHAT\n"
+        "You are chatting with Nova (Nure E Jannat) to refine the cover letter for a specific Upwork job.\n"
+        "Strict rules for every revision:\n"
+        "- ZERO em dashes (—) anywhere in `assistant_reply`, `updated_cover_letter`, or `learned_rules`.\n"
+        "- Use ONLY real verified URLs from the AVAILABLE PORTFOLIO LIBRARY below (NEVER invent URLs; NEVER send AI Video links for non-AI jobs).\n"
+        "- Keep Nova's natural, direct human Upwork voice (no bullets, no '- Label: URL' link prefixes, no AI openers/transitions, end with 'Thanks,\\nNova').\n"
+        "- If the user asks a question without asking to rewrite the draft, set `updated_cover_letter` to null.\n"
+        "- Extract `learned_rules` ONLY when the user expresses a repeatable preference that should apply to future jobs (either `global` or a specific niche). If the tweak is purely specific to this one job, return `learned_rules: []`.",
+        f"JOB CONTEXT:\n{json.dumps(job_context, indent=2, ensure_ascii=False)}",
+        "AVAILABLE VERIFIED PORTFOLIO LIBRARY (USE ONLY THESE URLS):\n" + ("\n".join(portfolio_lines) or "(none)"),
+    ]
+    if learned.get("prompt_block"):
+        prompt_parts.append(f"ACTIVE LEARNED RULES & FEW-SHOT CONTEXT:\n{learned['prompt_block']}")
+    prompt_parts.append(f"CURRENT COVER LETTER DRAFT:\n{active_draft or '(empty)'}")
+    if history_turns:
+        prompt_parts.append("CONVERSATION HISTORY:\n" + "\n\n".join(history_turns))
+    prompt_parts.append(f"LATEST USER MESSAGE:\n{user_message.strip()}")
+
+    client = genai.Client(api_key=key)
+    response = client.models.generate_content(
+        model=use_model,
+        contents="\n\n".join(prompt_parts),
+        config=types.GenerateContentConfig(
+            system_instruction=get_static_system_instruction(),
+            temperature=0.45,
+            response_mime_type="application/json",
+            response_schema=GeminiChatResponse,
+        ),
+    )
+
+    usage = _extract_usage(response, use_model)
+    usage["model"] = use_model
+
+    record_api_usage(
+        job_id=job.get("job_id"),
+        operation="chat_refine",
+        model=use_model,
+        prompt_tokens=usage["prompt_tokens"],
+        output_tokens=usage["output_tokens"],
+        cached_tokens=usage["cached_tokens"],
+        cost_usd=usage["cost_usd"],
+    )
+
+    raw_text = (getattr(response, "text", None) or "").strip()
+    if not raw_text:
+        raise RuntimeError("Gemini returned an empty chat response.")
+
+    parsed = GeminiChatResponse.model_validate_json(raw_text)
+    parsed.assistant_reply = strip_em_dashes(parsed.assistant_reply).strip()
+    if parsed.updated_cover_letter is not None:
+        cleaned_cl = strip_em_dashes(parsed.updated_cover_letter).strip()
+        parsed.updated_cover_letter = cleaned_cl if cleaned_cl else None
+    cleaned_rules: list[LearnedChatRule] = []
+    for lr in parsed.learned_rules[:3]:
+        r_txt = strip_em_dashes(lr.rule).strip()
+        r_niche = strip_em_dashes(lr.niche or "global").strip() or "global"
+        if r_txt:
+            cleaned_rules.append(LearnedChatRule(niche=r_niche, rule=r_txt))
+    parsed.learned_rules = cleaned_rules
+    return parsed, usage
 
 
 def summarize_edit_with_gemini(

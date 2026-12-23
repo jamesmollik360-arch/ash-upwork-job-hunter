@@ -476,9 +476,21 @@
                 <button class="btn btn-ghost btn-pill btn-sm" id="btn-mark-saved">Save</button>
                 <button class="btn btn-danger-ghost btn-pill btn-sm" id="btn-dismiss">Dismiss</button>
               </div>
+              <!-- Right-Panel Mode Switcher: Job Details | AI Chat -->
+              <div class="detail-mode-tabs">
+                <button type="button" class="detail-mode-tab active" data-detailmode="details" id="tab-btn-job-details">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+                  Job Details
+                </button>
+                <button type="button" class="detail-mode-tab" data-detailmode="chat" id="tab-btn-ai-chat">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                  AI Chat
+                  <span class="count-pill hidden" id="detail-chat-badge">0</span>
+                </button>
+              </div>
             </div>
 
-            <div class="inspector-body">
+            <div class="inspector-body" id="detail-pane-info">
               <!-- Highlighted Warning Banner -->
               <div class="warning-banner hidden" id="detail-warnings-box">
                 <div class="warning-title icon-inline">
@@ -536,6 +548,10 @@
                     <span class="meta-text" id="cover-letter-stats">0 words</span>
                   </div>
                   <div class="btn-group">
+                    <button class="btn btn-outline btn-xs" id="btn-open-ai-chat">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                      Open in AI Chat
+                    </button>
                     <button class="btn btn-primary btn-xs" id="btn-save-train">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg>
                       Save Edit &amp; Train AI
@@ -547,13 +563,6 @@
                   </div>
                 </div>
                 <textarea id="detail-cover-letter" class="cover-letter-textarea" rows="9"></textarea>
-                <div class="regen-bar">
-                  <input type="text" id="regen-note-input" class="input-field input-sm" placeholder='Regenerate instruction (e.g. "quote $50", "make shorter")...' />
-                  <button class="btn btn-outline btn-sm" id="btn-regenerate">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/></svg>
-                    Regenerate
-                  </button>
-                </div>
               </div>
 
               <!-- Screening Answers -->
@@ -574,6 +583,33 @@
                 <pre id="detail-description" class="job-desc-pre"></pre>
                 <div id="detail-cost-meta" class="meta-text mt-8"></div>
               </details>
+            </div>
+
+            <!-- Multi-Turn AI Chat Pane for Selected Job -->
+            <div class="ai-chat-pane hidden" id="detail-pane-chat">
+              <div class="chat-pinned-context">
+                <div class="chat-ctx-title" id="chat-ctx-title">Job Title</div>
+                <div class="chat-ctx-meta" id="chat-ctx-meta">Budget · Niche · 0 words</div>
+              </div>
+
+              <div class="chat-messages-scroll" id="chat-messages-list"></div>
+
+              <div class="chat-composer-wrap">
+                <div class="chat-quick-chips" id="chat-quick-chips">
+                  <button type="button" class="chat-chip" data-prompt="Make this cover letter shorter and punchier while keeping the key portfolio proof." data-send="1">Make shorter</button>
+                  <button type="button" class="chat-chip" data-prompt="Make the tone more casual and conversational like a real Upwork message." data-send="1">More casual</button>
+                  <button type="button" class="chat-chip" data-prompt="Swap the portfolio links to " data-send="0">Swap portfolio links</button>
+                  <button type="button" class="chat-chip" data-prompt="Adjust the quoted rate to $" data-send="0">Adjust rate</button>
+                  <button type="button" class="chat-chip" data-prompt="Rewrite the first two lines with a stronger client-focused hook." data-send="1">Add a stronger hook</button>
+                </div>
+                <div class="chat-input-row">
+                  <textarea id="chat-input-box" class="input-field chat-textarea" rows="2" placeholder="Tell AI how to refine this draft (Enter to send, Shift+Enter for newline)..."></textarea>
+                  <button type="button" class="btn btn-primary btn-sm chat-send-btn" id="btn-chat-send">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+                    Send
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </aside>
@@ -805,6 +841,20 @@
               <button class="btn btn-primary btn-sm" id="btn-add-style-rule">Save Style Rule</button>
             </div>
             <textarea id="new-rule-text" class="input-field mt-8 text-sm" rows="2" placeholder="Write exact instruction (e.g. Keep talking-head proposals under 95 words and ask for a reference video.)"></textarea>
+          </div>
+
+          <!-- Rules Learned from Cover Letter AI Chat -->
+          <div class="panel-card mt-12">
+            <div class="panel-header-row">
+              <div>
+                <div class="panel-title icon-inline">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#14A800" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                  Rules Learned from Chat (<span id="chat-rules-count">0</span>)
+                </div>
+                <p class="meta-text">Reusable preferences automatically extracted when you refine cover letters in AI Chat. Active rules are injected into future Stage 3 prompts.</p>
+              </div>
+            </div>
+            <div id="chat-learned-rules-list" class="stack-list mt-10"></div>
           </div>
 
           <div id="style-rules-list" class="stack-list mt-12"></div>
