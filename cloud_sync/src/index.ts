@@ -380,6 +380,57 @@ export default {
           );
         }
 
+        const rejectedJobs = Array.isArray(body.rejected_jobs)
+          ? (body.rejected_jobs as Record<string, unknown>[])
+          : [];
+        for (const r of rejectedJobs.slice(0, 200)) {
+          const rejJobId = String(r.job_id || "").trim();
+          if (!rejJobId) continue;
+          statements.push(
+            env.DB.prepare(
+              `INSERT INTO rejected_jobs (
+                user_id, job_id, title, budget, country, connects,
+                reject_stage, reject_reason, details_url, rejected_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              ON CONFLICT(user_id, job_id) DO UPDATE SET
+                title=excluded.title,
+                budget=excluded.budget,
+                country=excluded.country,
+                connects=excluded.connects,
+                reject_stage=excluded.reject_stage,
+                reject_reason=excluded.reject_reason,
+                details_url=excluded.details_url,
+                rejected_at=excluded.rejected_at`
+            ).bind(
+              user.user_id,
+              rejJobId,
+              String(r.title || "Untitled Job"),
+              String(r.budget || ""),
+              String(r.country || "Unknown"),
+              r.connects != null ? Number(r.connects) : null,
+              String(r.reject_stage || "Stage 1"),
+              String(r.reject_reason || "Rejected"),
+              String(r.details_url || ""),
+              String(r.rejected_at || nowIso)
+            )
+          );
+        }
+        if (rejectedJobs.length > 0) {
+          // Prune older rejected_jobs beyond the latest 200 per user to keep D1 lean
+          statements.push(
+            env.DB.prepare(
+              `DELETE FROM rejected_jobs
+               WHERE user_id = ?
+                 AND job_id NOT IN (
+                   SELECT job_id FROM rejected_jobs
+                   WHERE user_id = ?
+                   ORDER BY rejected_at DESC
+                   LIMIT 200
+                 )`
+            ).bind(user.user_id, user.user_id)
+          );
+        }
+
         // Execute in D1 batches of 50 statements
         for (let i = 0; i < statements.length; i += 50) {
           await env.DB.batch(statements.slice(i, i + 50));
@@ -409,6 +460,7 @@ export default {
           jobs_upserted: jobs.length,
           proposals_upserted: proposals.length,
           portfolio_upserted: portfolio.length,
+          rejected_upserted: rejectedJobs.length,
           remote_actions: remoteActions,
         });
       }
@@ -440,7 +492,7 @@ export default {
         const user = await authenticateMobile(request, env);
         if (!user) return jsonResponse({ error: "Unauthorized mobile token" }, 401);
 
-        const [jobsRes, propsRes, portRes] = await Promise.all([
+        const [jobsRes, propsRes, portRes, rejRes] = await Promise.all([
           env.DB.prepare(
             `SELECT * FROM jobs WHERE user_id = ? AND status != 'dismissed' ORDER BY updated_at DESC LIMIT 200`
           )
@@ -453,6 +505,11 @@ export default {
             .all<Record<string, unknown>>(),
           env.DB.prepare(
             `SELECT * FROM portfolio_items WHERE user_id = ? ORDER BY niche ASC, title ASC LIMIT 200`
+          )
+            .bind(user.user_id)
+            .all<Record<string, unknown>>(),
+          env.DB.prepare(
+            `SELECT * FROM rejected_jobs WHERE user_id = ? ORDER BY rejected_at DESC LIMIT 200`
           )
             .bind(user.user_id)
             .all<Record<string, unknown>>(),
@@ -499,6 +556,18 @@ export default {
           is_ai_video: Boolean(r.is_ai_video),
         }));
 
+        const rejected_jobs = (rejRes.results || []).map((r) => ({
+          job_id: String(r.job_id),
+          title: String(r.title),
+          budget: String(r.budget || ""),
+          country: String(r.country || "Unknown"),
+          connects: r.connects != null ? Number(r.connects) : null,
+          reject_stage: String(r.reject_stage || "Stage 1"),
+          reject_reason: String(r.reject_reason || ""),
+          details_url: String(r.details_url || ""),
+          rejected_at: String(r.rejected_at || ""),
+        }));
+
         return jsonResponse({
           user: {
             user_id: user.user_id,
@@ -508,6 +577,7 @@ export default {
           jobs,
           proposals,
           portfolio_items,
+          rejected_jobs,
         });
       }
 

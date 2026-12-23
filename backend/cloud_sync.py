@@ -29,6 +29,7 @@ from backend.database import (
     list_jobs,
     list_portfolio_items,
     list_proposals,
+    list_rejected_jobs,
     update_job_content,
     update_job_status,
     upsert_proposal,
@@ -238,11 +239,33 @@ class CloudSyncManager:
             for it in raw_port
         ]
 
+        raw_rejected = list_rejected_jobs(stage="all", limit=200)
+        stage_labels = {
+            "local_stage1": "Stage 1",
+            "local_stage2": "Stage 2",
+            "gemini_stage3": "Stage 3",
+        }
+        rejected_payload = [
+            {
+                "job_id": r["job_id"],
+                "title": r.get("title") or "Untitled Job",
+                "budget": r.get("budget_text") or "",
+                "country": r.get("country") or "Unknown",
+                "connects": r.get("connects_required"),
+                "reject_stage": stage_labels.get(str(r.get("stage") or ""), str(r.get("stage") or "Stage 1")),
+                "reject_reason": r.get("reject_reason") or "Rejected",
+                "details_url": r.get("details_url") or "",
+                "rejected_at": r.get("rejected_at") or datetime.now(timezone.utc).isoformat(),
+            }
+            for r in raw_rejected
+        ]
+
         return {
             "display_name": display_name,
             "jobs": jobs_payload,
             "proposals": props_payload,
             "portfolio_items": port_payload,
+            "rejected_jobs": rejected_payload,
             "replace_portfolio": True,
         }
 
@@ -350,6 +373,7 @@ class CloudSyncManager:
                     "jobs": int(res.get("jobs_upserted", 0)),
                     "proposals": int(res.get("proposals_upserted", 0)),
                     "portfolio": int(res.get("portfolio_upserted", 0)),
+                    "rejected": int(res.get("rejected_upserted", 0)),
                     "remote_actions": len(acked),
                 }
             except Exception as exc:

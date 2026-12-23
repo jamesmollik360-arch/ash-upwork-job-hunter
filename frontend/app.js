@@ -509,7 +509,7 @@ function renderCloudSyncState(cs) {
       const ago = s < 60 ? `${s}s ago` : `${Math.floor(s / 60)}m ago`;
       statusEl.textContent = `Synced ${ago}`;
       const c = cs.last_counts || {};
-      metaEl.textContent = `${c.jobs ?? 0} jobs · ${c.proposals ?? 0} proposals · ${c.portfolio ?? 0} portfolio synced`;
+      metaEl.textContent = `${c.jobs ?? 0} jobs · ${c.proposals ?? 0} proposals · ${c.portfolio ?? 0} portfolio · ${c.rejected ?? 0} rejected synced`;
     } else {
       dot.className = "status-dot dot-disconnected";
       statusEl.textContent = cs.registered ? "Ready to sync" : "Connecting to Cloud Hub...";

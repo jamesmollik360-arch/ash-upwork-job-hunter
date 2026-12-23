@@ -115,6 +115,17 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
       background: var(--bg-surface); border-bottom: 1px solid var(--border);
       overflow-x: auto;
     }
+    .stage-filter-bar {
+      display: flex; gap: 6px; padding: 8px 14px 2px;
+      background: var(--bg-surface); overflow-x: auto;
+    }
+    .stage-chip {
+      border: 1px solid var(--border-strong); background: var(--bg-card);
+      color: var(--text-secondary); border-radius: 999px;
+      padding: 4px 11px; font-family: var(--font); font-size: 12px; font-weight: 600;
+      cursor: pointer; white-space: nowrap;
+    }
+    .stage-chip.active { background: var(--green); color: #fff; border-color: var(--green); }
     .tab-btn {
       border: 1px solid var(--border-strong); background: var(--bg-card);
       color: var(--text-secondary); border-radius: 999px;
@@ -229,10 +240,18 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
       <button class="tab-btn" data-tab="saved">Applied / Saved (<span id="cnt-saved">0</span>)</button>
       <button class="tab-btn" data-tab="proposals">Proposals (<span id="cnt-prop">0</span>)</button>
       <button class="tab-btn" data-tab="portfolio">Portfolio (<span id="cnt-port">0</span>)</button>
+      <button class="tab-btn" data-tab="rejected">Rejected Log (<span id="cnt-rej">0</span>)</button>
     </div>
 
     <div class="search-bar">
-      <input id="search-input" class="input" placeholder="Search jobs, niche, country, links..." />
+      <input id="search-input" class="input" placeholder="Search jobs, niche, country, reason..." />
+    </div>
+
+    <div id="rejected-stage-bar" class="stage-filter-bar hidden">
+      <button class="stage-chip active" data-stage="all">All Stages</button>
+      <button class="stage-chip" data-stage="Stage 1">Stage 1 &middot; Local ($0)</button>
+      <button class="stage-chip" data-stage="Stage 2">Stage 2</button>
+      <button class="stage-chip" data-stage="Stage 3">Stage 3 &middot; Gemini AI</button>
     </div>
 
     <main id="content-list" class="list"></main>
@@ -256,7 +275,8 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
     const state = {
       token: "",
       tab: "feed",
-      dashboard: { jobs: [], proposals: [], portfolio_items: [], user: {} },
+      rejectStageFilter: "all",
+      dashboard: { jobs: [], proposals: [], portfolio_items: [], rejected_jobs: [], user: {} },
       selectedJob: null,
     };
 
@@ -341,6 +361,7 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
         document.getElementById("cnt-saved").textContent = jobs.filter(j => j.status === "applied" || j.status === "saved").length;
         document.getElementById("cnt-prop").textContent = (data.proposals || []).length;
         document.getElementById("cnt-port").textContent = (data.portfolio_items || []).length;
+        document.getElementById("cnt-rej").textContent = (data.rejected_jobs || []).length;
         renderList();
       } catch (e) {
         if (!state.token) showPairScreen();
@@ -429,6 +450,46 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
             '</div>' +
           '</article>'
         ).join("");
+        return;
+      }
+
+      if (state.tab === "rejected") {
+        let items = state.dashboard.rejected_jobs || [];
+        if (state.rejectStageFilter !== "all") {
+          items = items.filter(r => (r.reject_stage || "").toLowerCase().includes(state.rejectStageFilter.toLowerCase()));
+        }
+        if (q) {
+          items = items.filter(r =>
+            (r.title + " " + r.country + " " + r.budget + " " + r.reject_stage + " " + r.reject_reason).toLowerCase().includes(q)
+          );
+        }
+        if (!items.length) {
+          box.innerHTML = '<div class="card meta" style="text-align:center;padding:28px;">No rejected jobs match this filter. Pull to refresh after your PC runs a scan.</div>';
+          return;
+        }
+        box.innerHTML = items.map(r => {
+          const isAi = (r.reject_stage || "").toLowerCase().includes("3") || (r.reject_stage || "").toLowerCase().includes("ai");
+          const pillCls = isAi ? "pill pill-danger" : "pill pill-warn";
+          const rejTime = (r.rejected_at || "").slice(0, 16).replace("T", " ");
+          const metaParts = [
+            r.budget || "Budget N/A",
+            r.country || "Unknown",
+            r.connects != null ? r.connects + " Connects" : "",
+            rejTime ? "Rejected " + rejTime : "",
+          ].filter(Boolean);
+          const openUrl = r.details_url || (r.job_id ? "https://www.upwork.com/nx/find-work/details/~02" + r.job_id : "");
+          return '<article class="card">' +
+            '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;flex-wrap:wrap;">' +
+              '<span class="' + pillCls + '" style="white-space:normal;line-height:1.35;">' + esc((r.reject_stage || "Stage 1") + " \\u00b7 " + (r.reject_reason || "Rejected")) + '</span>' +
+            '</div>' +
+            '<div class="card-title">' + esc(r.title) + '</div>' +
+            '<div class="meta">' + esc(metaParts.join(" \\u00b7 ")) + '</div>' +
+            '<div class="card-foot">' +
+              '<span class="meta">~02' + esc(r.job_id) + '</span>' +
+              (openUrl ? '<a class="btn btn-outline btn-sm" style="text-decoration:none;" href="' + esc(openUrl) + '" target="_blank" rel="noopener">Open on Upwork</a>' : '') +
+            '</div>' +
+          '</article>';
+        }).join("");
       }
     }
 
@@ -555,6 +616,12 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
     document.querySelectorAll(".tab-btn").forEach(b => b.addEventListener("click", () => {
       state.tab = b.dataset.tab;
       document.querySelectorAll(".tab-btn").forEach(x => x.classList.toggle("active", x.dataset.tab === state.tab));
+      document.getElementById("rejected-stage-bar").classList.toggle("hidden", state.tab !== "rejected");
+      renderList();
+    }));
+    document.querySelectorAll(".stage-chip").forEach(c => c.addEventListener("click", () => {
+      state.rejectStageFilter = c.dataset.stage || "all";
+      document.querySelectorAll(".stage-chip").forEach(x => x.classList.toggle("active", x.dataset.stage === state.rejectStageFilter));
       renderList();
     }));
     document.getElementById("search-input").addEventListener("input", renderList);

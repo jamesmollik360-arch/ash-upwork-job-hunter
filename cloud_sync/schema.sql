@@ -69,6 +69,20 @@ CREATE TABLE IF NOT EXISTS remote_actions (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS rejected_jobs (
+    user_id TEXT NOT NULL,
+    job_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    budget TEXT DEFAULT '',
+    country TEXT DEFAULT 'Unknown',
+    connects INTEGER,
+    reject_stage TEXT DEFAULT 'Stage 1',
+    reject_reason TEXT NOT NULL,
+    details_url TEXT DEFAULT '',
+    rejected_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, job_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_users_pc_hash ON users(pc_secret_hash);
 CREATE INDEX IF NOT EXISTS idx_users_mobile_hash ON users(mobile_token_hash);
 CREATE INDEX IF NOT EXISTS idx_users_pairing ON users(pairing_code);
@@ -76,3 +90,4 @@ CREATE INDEX IF NOT EXISTS idx_jobs_user_status ON jobs(user_id, status, updated
 CREATE INDEX IF NOT EXISTS idx_proposals_user_updated ON proposals(user_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_portfolio_user_niche ON portfolio_items(user_id, niche);
 CREATE INDEX IF NOT EXISTS idx_actions_user_pending ON remote_actions(user_id, processed, id ASC);
+CREATE INDEX IF NOT EXISTS idx_rejected_user_at ON rejected_jobs(user_id, rejected_at DESC);
