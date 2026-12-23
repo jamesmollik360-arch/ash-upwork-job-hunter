@@ -145,6 +145,7 @@ def init_db() -> int:
                     screening_answers_json TEXT DEFAULT '[]',
                     status TEXT DEFAULT 'new',
                     source TEXT DEFAULT 'mcp',
+                    is_rescued INTEGER NOT NULL DEFAULT 0,
                     raw_payload_json TEXT DEFAULT '{}',
                     gemini_model TEXT DEFAULT '',
                     prompt_tokens INTEGER DEFAULT 0,
@@ -338,6 +339,8 @@ def _migrate_jobs_columns(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE jobs ADD COLUMN attachments_json TEXT DEFAULT '[]'")
     if "niche" not in cols:
         conn.execute("ALTER TABLE jobs ADD COLUMN niche TEXT DEFAULT ''")
+    if "is_rescued" not in cols:
+        conn.execute("ALTER TABLE jobs ADD COLUMN is_rescued INTEGER NOT NULL DEFAULT 0")
 
 
 def _seed_sent_job_ids(conn: sqlite3.Connection) -> int:
@@ -493,12 +496,12 @@ def save_passing_job(job_data: dict[str, Any]) -> dict[str, Any]:
                     description, screening_questions_json, local_warnings_json,
                     ai_warnings_json, bangla_summary_json, portfolio_note,
                     cover_letter, original_cover_letter, skills_json, attachments_json, niche,
-                    screening_answers_json, status, source,
+                    screening_answers_json, status, source, is_rescued,
                     raw_payload_json, gemini_model, prompt_tokens, output_tokens,
                     cached_tokens, estimated_cost_usd, created_at, updated_at
                 ) VALUES (
                     ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
                 )
                 ON CONFLICT(job_id) DO UPDATE SET
                     local_warnings_json=excluded.local_warnings_json,
@@ -511,6 +514,9 @@ def save_passing_job(job_data: dict[str, Any]) -> dict[str, Any]:
                     attachments_json=excluded.attachments_json,
                     niche=excluded.niche,
                     screening_answers_json=excluded.screening_answers_json,
+                    status=excluded.status,
+                    source=excluded.source,
+                    is_rescued=excluded.is_rescued,
                     gemini_model=excluded.gemini_model,
                     prompt_tokens=excluded.prompt_tokens,
                     output_tokens=excluded.output_tokens,
@@ -559,6 +565,7 @@ def save_passing_job(job_data: dict[str, Any]) -> dict[str, Any]:
                     json.dumps(job_data.get("screening_answers", []), ensure_ascii=False),
                     job_data.get("status", "new"),
                     job_data.get("source", "mcp"),
+                    1 if job_data.get("is_rescued") else 0,
                     json.dumps(job_data.get("raw_payload", {}), ensure_ascii=False),
                     job_data.get("gemini_model", ""),
                     int(job_data.get("prompt_tokens", 0) or 0),
@@ -703,6 +710,7 @@ def _row_to_job(row: sqlite3.Row) -> dict[str, Any]:
         d["original_cover_letter"] = d.get("cover_letter", "")
     pv = d.get("client_payment_verified")
     d["client_payment_verified"] = None if pv is None else bool(pv)
+    d["is_rescued"] = bool(d.get("is_rescued"))
     return d
 
 
@@ -859,6 +867,46 @@ def list_rejected_jobs(stage: str = "all", search: str = "", limit: int = 300) -
                     item["apply_url"] = item.get("details_url") or ""
                 out.append(item)
             return out
+        finally:
+            conn.close()
+
+
+def get_rejected_job_by_id(job_id: str) -> Optional[dict[str, Any]]:
+    norm = normalize_id_for_lookup(job_id)
+    candidates = (job_id, norm, f"~02{norm}")
+    with _DB_LOCK:
+        conn = _connect()
+        try:
+            row = conn.execute(
+                "SELECT * FROM rejected_jobs WHERE job_id IN (?, ?, ?) LIMIT 1",
+                candidates,
+            ).fetchone()
+            if not row:
+                return None
+            item = dict(row)
+            clean_id = exact_job_id(item.get("job_id") or item.get("details_url"))
+            if clean_id:
+                item["job_id"] = clean_id
+                item["apply_url"] = build_apply_url(clean_id)
+                item["details_url"] = build_details_url(clean_id)
+            item["raw_payload"] = _safe_json_loads(item.pop("raw_payload_json", "{}"), {})
+            return item
+        finally:
+            conn.close()
+
+
+def delete_rejected_job(job_id: str) -> bool:
+    norm = normalize_id_for_lookup(job_id)
+    candidates = (job_id, norm, f"~02{norm}")
+    with _DB_LOCK:
+        conn = _connect()
+        try:
+            cur = conn.execute(
+                "DELETE FROM rejected_jobs WHERE job_id IN (?, ?, ?)",
+                candidates,
+            )
+            conn.commit()
+            return cur.rowcount > 0
         finally:
             conn.close()
 

@@ -156,6 +156,9 @@ orchestrator = ScanOrchestrator(
 cloud_sync_manager.set_request_scan_callback(
     lambda: asyncio.create_task(orchestrator.run_scan(mode="manual"))
 )
+cloud_sync_manager.set_rescue_job_callback(
+    lambda jid: orchestrator.rescue_rejected_job(jid, trigger_source="mobile")
+)
 _CONNECT_TASK: Optional[asyncio.Task[Any]] = None
 
 
@@ -621,6 +624,19 @@ async def api_list_rejected(
     q: str = Query(""),
 ):
     return {"rejected": list_rejected_jobs(stage=stage, search=q)}
+
+
+@app.post("/api/rejected/{job_id}/rescue")
+async def api_rescue_rejected_job(job_id: str):
+    try:
+        saved = await orchestrator.rescue_rejected_job(job_id, trigger_source="desktop")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Rescue failed: {exc}") from exc
+    return {"ok": True, "job": saved, "usage": get_usage_summary()}
 
 
 # ---------------- Scan & Scheduler Controls ----------------

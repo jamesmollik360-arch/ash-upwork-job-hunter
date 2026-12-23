@@ -332,6 +332,24 @@ def notify_new_matching_jobs(jobs: list[dict[str, Any]]) -> dict[str, Any]:
     return {"sent": sent_count, "batched": False, "count": len(jobs)}
 
 
+def notify_rescued_job_ready(job: dict[str, Any]) -> bool:
+    """Fire Windows toast + Upwork chime + ntfy.sh mobile push when a rescued job finishes Gemini Stage 3."""
+    budget = str(job.get("budget_text") or "").strip() or "Budget N/A"
+    toast_title = f"Rescued Job Ready • {budget}"
+    _, toast_body = format_job_toast_content(job)
+    job_id = str(job.get("job_id") or "")
+    apply_url = str(job.get("apply_url") or "")
+    return send_windows_toast(
+        title=toast_title,
+        message=toast_body,
+        launch_url=build_focus_protocol_url(job_id=job_id, tab="feed"),
+        action_label="Open Apply Page" if apply_url else "",
+        action_url=apply_url,
+        play_sound=True,
+        also_ntfy=True,
+    )
+
+
 def send_test_windows_notification() -> dict[str, Any]:
     """Preview the native Windows toast popup + Upwork-style WAV chime from Settings."""
     sample_job = {

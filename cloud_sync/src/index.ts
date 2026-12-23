@@ -23,6 +23,7 @@ const ALLOWED_ACTIONS = new Set([
   "dismiss",
   "request_scan",
   "save_cover_letter",
+  "rescue_job",
 ]);
 
 function jsonResponse(data: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
@@ -312,6 +313,13 @@ export default {
               String(j.updated_at || nowIso)
             )
           );
+          // If a job is now active (e.g., rescued), ensure it is removed from rejected_jobs
+          statements.push(
+            env.DB.prepare("DELETE FROM rejected_jobs WHERE user_id = ? AND job_id = ?").bind(
+              user.user_id,
+              jobId
+            )
+          );
         }
 
         const proposals = Array.isArray(body.proposals) ? (body.proposals as Record<string, unknown>[]) : [];
@@ -383,6 +391,22 @@ export default {
         const rejectedJobs = Array.isArray(body.rejected_jobs)
           ? (body.rejected_jobs as Record<string, unknown>[])
           : [];
+        if (body.replace_rejected === true) {
+          statements.push(
+            env.DB.prepare("DELETE FROM rejected_jobs WHERE user_id = ?").bind(user.user_id)
+          );
+        }
+        const removedRejIds = Array.isArray(body.removed_rejected_ids)
+          ? (body.removed_rejected_ids as unknown[]).map((x) => String(x || "").trim()).filter(Boolean)
+          : [];
+        for (const remId of removedRejIds.slice(0, 100)) {
+          statements.push(
+            env.DB.prepare("DELETE FROM rejected_jobs WHERE user_id = ? AND job_id = ?").bind(
+              user.user_id,
+              remId
+            )
+          );
+        }
         for (const r of rejectedJobs.slice(0, 200)) {
           const rejJobId = String(r.job_id || "").trim();
           if (!rejJobId) continue;
@@ -492,7 +516,7 @@ export default {
         const user = await authenticateMobile(request, env);
         if (!user) return jsonResponse({ error: "Unauthorized mobile token" }, 401);
 
-        const [jobsRes, propsRes, portRes, rejRes] = await Promise.all([
+        const [jobsRes, propsRes, portRes, rejRes, rescueQueueRes] = await Promise.all([
           env.DB.prepare(
             `SELECT * FROM jobs WHERE user_id = ? AND status != 'dismissed' ORDER BY updated_at DESC LIMIT 200`
           )
@@ -510,6 +534,12 @@ export default {
             .all<Record<string, unknown>>(),
           env.DB.prepare(
             `SELECT * FROM rejected_jobs WHERE user_id = ? ORDER BY rejected_at DESC LIMIT 200`
+          )
+            .bind(user.user_id)
+            .all<Record<string, unknown>>(),
+          env.DB.prepare(
+            `SELECT DISTINCT job_id FROM remote_actions
+             WHERE user_id = ? AND action_type = 'rescue_job' AND processed = 0`
           )
             .bind(user.user_id)
             .all<Record<string, unknown>>(),
@@ -568,6 +598,10 @@ export default {
           rejected_at: String(r.rejected_at || ""),
         }));
 
+        const queued_rescue_ids = (rescueQueueRes.results || [])
+          .map((r) => String(r.job_id || "").trim())
+          .filter(Boolean);
+
         return jsonResponse({
           user: {
             user_id: user.user_id,
@@ -578,6 +612,7 @@ export default {
           proposals,
           portfolio_items,
           rejected_jobs,
+          queued_rescue_ids,
         });
       }
 
@@ -595,6 +630,45 @@ export default {
         }
 
         const nowIso = new Date().toISOString();
+
+        // Deduplicate unprocessed rescue_job requests per (user_id, job_id)
+        if (actionType === "rescue_job") {
+          if (!jobId) {
+            return jsonResponse({ error: "job_id is required for rescue_job" }, 400);
+          }
+          const existing = await env.DB.prepare(
+            `SELECT id FROM remote_actions
+             WHERE user_id = ? AND action_type = 'rescue_job' AND job_id = ? AND processed = 0
+             LIMIT 1`
+          )
+            .bind(user.user_id, jobId)
+            .first<{ id: number }>();
+
+          if (existing) {
+            return jsonResponse({
+              ok: true,
+              status: "queued",
+              already_queued: true,
+              queued: "rescue_job",
+              job_id: jobId,
+            });
+          }
+
+          await env.DB.prepare(
+            `INSERT INTO remote_actions (user_id, action_type, job_id, payload_json, processed, created_at)
+             VALUES (?, 'rescue_job', ?, ?, 0, ?)`
+          )
+            .bind(user.user_id, jobId, JSON.stringify(payload), nowIso)
+            .run();
+
+          return jsonResponse({
+            ok: true,
+            status: "queued",
+            queued: "rescue_job",
+            job_id: jobId,
+          });
+        }
+
         const stmts: D1PreparedStatement[] = [];
 
         if (jobId) {

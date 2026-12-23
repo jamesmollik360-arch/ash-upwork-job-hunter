@@ -21,6 +21,8 @@ from apscheduler.triggers.interval import IntervalTrigger
 
 from backend.config_manager import load_config, save_config
 from backend.database import (
+    delete_rejected_job,
+    get_rejected_job_by_id,
     get_usage_summary,
     is_job_seen,
     save_passing_job,
@@ -36,8 +38,13 @@ from backend.filters import (
     stage2_detect_warnings,
 )
 from backend.gemini_service import analyze_job_with_gemini
-from backend.notifications import notify_new_matching_jobs
-from backend.upwork_client import UpworkMcpManager, get_sample_demo_jobs, merge_job_records
+from backend.notifications import notify_new_matching_jobs, notify_rescued_job_ready
+from backend.upwork_client import (
+    UpworkMcpManager,
+    get_sample_demo_jobs,
+    merge_job_records,
+    normalize_upwork_job,
+)
 
 SEARCH_TITLES = ("video", "editor")
 
@@ -465,3 +472,140 @@ class ScanOrchestrator:
         # Native Windows Toast + Upwork-style WAV chime (auto-batches if >3 jobs)
         if newly_saved_jobs:
             notify_new_matching_jobs(newly_saved_jobs)
+
+    async def rescue_rejected_job(
+        self, job_id: str, trigger_source: str = "desktop"
+    ) -> dict[str, Any]:
+        """
+        Rescue a previously rejected job (from mobile or desktop):
+          1. Load cached rejected_jobs payload (and fetch full details via Upwork MCP if description/client info is missing).
+          2. Bypass Stage 1 & Stage 2 local filters completely.
+          3. Run training_engine.py (local $0 TF-IDF retrieval) -> Gemini Stage 3 (`force_accept=True`).
+          4. Save to active `jobs` (flagged `is_rescued=True`), delete from `rejected_jobs`.
+          5. Broadcast SSE events, trigger Windows toast + chime + ntfy.sh push ("Rescued Job Ready"),
+             and push to Cloud Hub when triggered from desktop.
+        """
+        clean_id = exact_job_id(job_id)
+        if not clean_id:
+            raise ValueError("Invalid job_id for rescue.")
+
+        cfg = load_config()
+        if not (cfg.gemini_api_key or "").strip():
+            raise RuntimeError("Gemini API key is not configured. Add it in Settings first.")
+
+        rej = get_rejected_job_by_id(clean_id)
+        job: dict[str, Any] = {}
+        if rej:
+            raw = rej.get("raw_payload")
+            if isinstance(raw, dict) and raw:
+                if isinstance(raw.get("search"), dict) and isinstance(raw.get("details"), dict):
+                    job = merge_job_records(
+                        normalize_upwork_job(raw["search"], source="rescued"),
+                        normalize_upwork_job(raw["details"], source="rescued"),
+                    )
+                else:
+                    job = normalize_upwork_job(raw, source="rescued")
+            if not job.get("title") or str(job.get("title")).strip().lower() in ("untitled", "untitled upwork job"):
+                job["title"] = rej.get("title") or job.get("title") or "Upwork Job"
+            if not job.get("country") or job.get("country") == "Unknown":
+                job["country"] = rej.get("country") or "Unknown"
+            if not job.get("budget_text"):
+                job["budget_text"] = rej.get("budget_text") or ""
+            if not job.get("posted_time_bd"):
+                job["posted_time_bd"] = rej.get("posted_time_bd") or ""
+
+        # Fetch full details via Upwork MCP if description or client metadata is missing
+        needs_mcp_fetch = (
+            not str(job.get("description") or "").strip()
+            or (
+                job.get("client_payment_verified") is None
+                and not str(job.get("client_total_spent_text") or "").strip()
+                and job.get("client_hire_rate") is None
+            )
+        )
+        if needs_mcp_fetch:
+            try:
+                detailed = await self.mcp.get_job_details(clean_id)
+                if detailed:
+                    job = merge_job_records(job, detailed) if job else detailed
+            except Exception as exc:
+                if not str(job.get("description") or "").strip():
+                    raise RuntimeError(
+                        f"Could not fetch full details for ~02{clean_id} via Upwork MCP: {exc}"
+                    ) from exc
+
+        job["job_id"] = clean_id
+        job["apply_url"] = build_apply_url(clean_id)
+        job["details_url"] = build_details_url(clean_id)
+        if not str(job.get("title") or "").strip():
+            job["title"] = (rej or {}).get("title") or f"Upwork Job ~02{clean_id}"
+
+        title_clean = str(job.get("title") or "").strip()
+        desc_clean = str(job.get("description") or "").strip()
+        if title_clean.lower() in ("", "untitled", "untitled upwork job") and not desc_clean:
+            raise RuntimeError(f"Job ~02{clean_id} has no description available to analyze.")
+
+        # Bypass Stage 1 & Stage 2 local filters — go straight to training_engine.py -> Gemini Stage 3
+        job["local_warnings"] = []
+
+        self._scan_message = f"Rescuing & analyzing: {title_clean[:45]}..."
+        self.broadcast("scheduler_state", self.get_scheduler_state())
+
+        analysis, usage = await asyncio.to_thread(
+            analyze_job_with_gemini,
+            job,
+            None,
+            None,
+            "",
+            "rescue",
+            True,
+        )
+
+        job["ai_warnings"] = analysis.extra_warning_flags
+        job["bangla_summary_bullets"] = analysis.bangla_summary_bullets
+        job["portfolio_note"] = analysis.portfolio_note
+        job["cover_letter"] = analysis.cover_letter
+        job["screening_answers"] = analysis.screening_answers
+        job["gemini_model"] = usage["model"]
+        job["prompt_tokens"] = usage["prompt_tokens"]
+        job["output_tokens"] = usage["output_tokens"]
+        job["cached_tokens"] = usage["cached_tokens"]
+        job["estimated_cost_usd"] = usage["cost_usd"]
+        job["status"] = "new"
+        job["source"] = "rescued"
+        job["is_rescued"] = True
+
+        saved_job = save_passing_job(job)
+        delete_rejected_job(clean_id)
+
+        self._scan_message = f"Rescued job ready: {saved_job.get('title', '')[:45]}"
+        self.broadcast("scheduler_state", self.get_scheduler_state())
+
+        usage_summary = get_usage_summary()
+        self.broadcast(
+            "new_job",
+            {
+                "job": saved_job,
+                "usage": usage_summary,
+                "native_sound_handled": True,
+                "rescued": True,
+            },
+        )
+        self.broadcast(
+            "job_rescued",
+            {
+                "job_id": clean_id,
+                "job": saved_job,
+                "usage": usage_summary,
+                "source": trigger_source,
+            },
+        )
+
+        # Fire Windows toast + Upwork WAV chime + ntfy.sh mobile push
+        notify_rescued_job_ready(saved_job)
+
+        # Push immediately to Cloud Hub if initiated from Desktop (mobile-initiated sync pushes immediately after ack)
+        if trigger_source == "desktop" and self.cloud_sync is not None:
+            self.cloud_sync.trigger_push_async(full_snapshot=True)
+
+        return saved_job

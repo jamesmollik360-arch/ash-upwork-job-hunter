@@ -369,7 +369,15 @@ function connectSSE() {
     if (payload.usage) renderUsage(payload.usage);
     if (state.activeTab === "feed") loadJobs("feed");
     else if (state.activeTab === "proposals") loadProposals();
+    else if (state.activeTab === "rejected") loadRejected();
     showToast(`Applied ${payload.count || 1} action(s) from your Android phone.`);
+  });
+  es.addEventListener("job_rescued", (e) => {
+    const payload = JSON.parse(e.data);
+    if (payload.usage) renderUsage(payload.usage);
+    if (state.activeTab === "rejected") loadRejected();
+    if (state.activeTab === "feed") loadJobs("feed");
+    showToast(`Rescued job ready: ${(payload.job?.title || "").slice(0, 50)}`, 4500);
   });
   es.addEventListener("sync_progress", (e) => {
     const payload = JSON.parse(e.data);
@@ -756,12 +764,15 @@ function renderJobQueue() {
         attCount > 0
           ? `<span class="tag">${SVG_ICONS.paperclip} ${attCount} file${attCount > 1 ? "s" : ""}</span>`
           : "";
+      const rescuedBadge = job.is_rescued
+        ? `<span class="tag tag-applied">${SVG_ICONS.sparkles} Rescued</span>`
+        : "";
 
       return `
         <article class="job-card ${isSel ? "selected" : ""}" data-job-id="${escapeHtml(job.job_id)}">
           <div class="job-card-top">
             <span class="posted-pill">Posted ${escapeHtml(job.posted_time_bd || "Just now")} · Proposals: ${escapeHtml(job.proposals || "N/A")}</span>
-            <div class="btn-group">${attBadge}${warnBadge}${statusBadge}</div>
+            <div class="btn-group">${rescuedBadge}${attBadge}${warnBadge}${statusBadge}</div>
           </div>
 
           <div class="job-card-title">${escapeHtml(job.title)}</div>
@@ -1724,6 +1735,7 @@ async function loadRejected() {
           <td>${escapeHtml(r.reject_reason)}</td>
           <td>
             <div class="btn-group" style="flex-wrap:nowrap;">
+              <button class="btn btn-outline btn-xs" onclick="rescueRejectedJob('${escapeHtml(r.job_id)}', this)">${SVG_ICONS.sparkles} Rescue &amp; Analyze</button>
               <button class="btn btn-primary btn-xs" onclick="openExternalUrl('${escapeHtml(r.apply_url)}')">Apply ${SVG_ICONS.externalLink}</button>
               <button class="btn btn-ghost btn-xs" onclick="openExternalUrl('${escapeHtml(r.details_url)}')">Details ${SVG_ICONS.externalLink}</button>
             </div>
@@ -1732,6 +1744,33 @@ async function loadRejected() {
     })
     .join("");
 }
+
+window.rescueRejectedJob = async function (jobId, btnEl) {
+  if (!jobId) return;
+  const origHtml = btnEl ? btnEl.innerHTML : "";
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.innerHTML = `${SVG_ICONS.refresh} Analyzing...`;
+  }
+  try {
+    const res = await apiFetch(`/api/rejected/${encodeURIComponent(jobId)}/rescue`, {
+      method: "POST",
+    });
+    if (res.usage) renderUsage(res.usage);
+    await loadRejected();
+    showToast("Rescued job analyzed & moved to Job Feed!", 4500);
+    if (res.job?.job_id) {
+      state.selectedJobId = res.job.job_id;
+      switchTab("feed");
+    }
+  } catch (e) {
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.innerHTML = origHtml;
+    }
+    showToast(`Rescue failed: ${e.message}`, 5000);
+  }
+};
 
 // ---------------- Settings ----------------
 

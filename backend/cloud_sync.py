@@ -83,9 +83,11 @@ class CloudSyncManager:
         self,
         broadcast_event: Callable[[str, dict[str, Any]], None],
         request_scan_callback: Optional[Callable[[], Any]] = None,
+        rescue_job_callback: Optional[Callable[[str], Any]] = None,
     ):
         self.broadcast = broadcast_event
         self._request_scan_cb = request_scan_callback
+        self._rescue_job_cb = rescue_job_callback
         self._sync_lock = asyncio.Lock()
         self._is_syncing = False
         self._last_sync_epoch: float = 0.0
@@ -95,6 +97,9 @@ class CloudSyncManager:
 
     def set_request_scan_callback(self, fn: Callable[[], Any]) -> None:
         self._request_scan_cb = fn
+
+    def set_rescue_job_callback(self, fn: Callable[[str], Any]) -> None:
+        self._rescue_job_cb = fn
 
     def get_status(self) -> dict[str, Any]:
         cfg = load_config()
@@ -267,12 +272,14 @@ class CloudSyncManager:
             "portfolio_items": port_payload,
             "rejected_jobs": rejected_payload,
             "replace_portfolio": True,
+            "replace_rejected": True,
         }
 
-    async def _apply_remote_actions(self, actions: list[dict[str, Any]]) -> list[int]:
+    async def _apply_remote_actions(self, actions: list[dict[str, Any]]) -> tuple[list[int], bool]:
         acked_ids: list[int] = []
         trigger_scan = False
         changed_any = False
+        needs_full_push = False
 
         for act in actions:
             aid = int(act.get("id") or 0)
@@ -283,6 +290,12 @@ class CloudSyncManager:
             try:
                 if atype == "request_scan":
                     trigger_scan = True
+                elif jid and atype == "rescue_job" and self._rescue_job_cb is not None:
+                    res = self._rescue_job_cb(jid)
+                    if asyncio.iscoroutine(res):
+                        await res
+                    changed_any = True
+                    needs_full_push = True
                 elif jid and atype in ("mark_applied", "save", "dismiss"):
                     status_map = {"mark_applied": "applied", "save": "saved", "dismiss": "dismissed"}
                     updated = update_job_status(jid, status_map[atype])
@@ -313,7 +326,8 @@ class CloudSyncManager:
                             self.broadcast("job_updated", {"job": updated, "usage": get_usage_summary()})
                 if aid > 0:
                     acked_ids.append(aid)
-            except Exception:
+            except Exception as exc:
+                self._last_error = f"Remote action '{atype}' failed: {exc}"
                 if aid > 0:
                     acked_ids.append(aid)
 
@@ -325,7 +339,7 @@ class CloudSyncManager:
 
         if changed_any:
             self.broadcast("cloud_actions_applied", {"count": len(acked_ids), "usage": get_usage_summary()})
-        return acked_ids
+        return acked_ids, needs_full_push
 
     async def sync_now(self, full_snapshot: bool = True) -> dict[str, Any]:
         cfg = load_config()
@@ -355,14 +369,24 @@ class CloudSyncManager:
 
                 actions = res.get("remote_actions") or []
                 acked: list[int] = []
+                needs_full_push = False
                 if actions:
-                    acked = await self._apply_remote_actions(actions)
+                    acked, needs_full_push = await self._apply_remote_actions(actions)
                     if acked:
                         await asyncio.to_thread(
                             _http_json,
                             "POST",
                             "/api/sync/ack",
                             {"action_ids": acked},
+                            cfg.cloud_pc_token,
+                        )
+                    if needs_full_push:
+                        follow_payload = await asyncio.to_thread(self._build_sync_payload, True)
+                        res = await asyncio.to_thread(
+                            _http_json,
+                            "POST",
+                            "/api/sync/push",
+                            follow_payload,
                             cfg.cloud_pc_token,
                         )
 

@@ -100,6 +100,9 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
     .btn-danger { background: transparent; border-color: var(--danger-border); color: var(--danger-text); }
     .btn-sm { padding: 5px 11px; font-size: 12px; }
     .btn-full { width: 100%; padding: 10px 14px; }
+    .btn:disabled { opacity: 0.62; cursor: not-allowed; }
+    .btn-queued { background: var(--bg-surface); border-color: var(--border-strong); color: var(--text-secondary); }
+    .rescue-note { font-size: 11.5px; color: var(--warn-text); margin-top: 8px; padding: 6px 9px; background: var(--warn-bg); border: 1px solid var(--warn-border); border-radius: 8px; }
     .sync-strip {
       background: var(--bg-green-tint);
       border-bottom: 1px solid var(--border);
@@ -276,9 +279,14 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
       token: "",
       tab: "feed",
       rejectStageFilter: "all",
-      dashboard: { jobs: [], proposals: [], portfolio_items: [], rejected_jobs: [], user: {} },
+      pcOnline: false,
+      queuedRescueIds: new Set(),
+      dashboard: { jobs: [], proposals: [], portfolio_items: [], rejected_jobs: [], queued_rescue_ids: [], user: {} },
       selectedJob: null,
     };
+
+    const ICON_SPARKLES = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/></svg>';
+    const ICON_ROTATE = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>';
 
     function getToken() {
       try {
@@ -353,6 +361,8 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
         showDashboardScreen();
 
         const syncInfo = fmtSyncAgo(data.user?.last_pc_sync_at);
+        state.pcOnline = !!syncInfo.online;
+        state.queuedRescueIds = new Set(Array.isArray(data.queued_rescue_ids) ? data.queued_rescue_ids : []);
         document.getElementById("pc-sync-status").innerHTML =
           '<span class="dot ' + (syncInfo.online ? "dot-on" : "dot-off") + '"></span>' + esc(syncInfo.text);
 
@@ -478,6 +488,13 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
             rejTime ? "Rejected " + rejTime : "",
           ].filter(Boolean);
           const openUrl = r.details_url || (r.job_id ? "https://www.upwork.com/nx/find-work/details/~02" + r.job_id : "");
+          const isQueued = state.queuedRescueIds.has(r.job_id);
+          const rescueBtn = isQueued
+            ? '<button class="btn btn-queued btn-sm" disabled>' + ICON_ROTATE + '<span>Queued for PC...</span></button>'
+            : '<button class="btn btn-outline btn-sm" onclick="rescueJob(\\'' + esc(r.job_id) + '\\')">' + ICON_SPARKLES + '<span>Rescue &amp; Analyze</span></button>';
+          const offlineNote = (isQueued && !state.pcOnline)
+            ? '<div class="rescue-note">PC has not synced recently — it will analyze this job automatically once back online.</div>'
+            : '';
           return '<article class="card">' +
             '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;flex-wrap:wrap;">' +
               '<span class="' + pillCls + '" style="white-space:normal;line-height:1.35;">' + esc((r.reject_stage || "Stage 1") + " \\u00b7 " + (r.reject_reason || "Rejected")) + '</span>' +
@@ -486,8 +503,12 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
             '<div class="meta">' + esc(metaParts.join(" \\u00b7 ")) + '</div>' +
             '<div class="card-foot">' +
               '<span class="meta">~02' + esc(r.job_id) + '</span>' +
-              (openUrl ? '<a class="btn btn-outline btn-sm" style="text-decoration:none;" href="' + esc(openUrl) + '" target="_blank" rel="noopener">Open on Upwork</a>' : '') +
+              '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">' +
+                rescueBtn +
+                (openUrl ? '<a class="btn btn-ghost btn-sm" style="text-decoration:none;" href="' + esc(openUrl) + '" target="_blank" rel="noopener">Open on Upwork</a>' : '') +
+              '</div>' +
             '</div>' +
+            offlineNote +
           '</article>';
         }).join("");
       }
@@ -583,6 +604,27 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
         document.getElementById("detail-drawer").classList.add("hidden");
         await loadDashboard();
       } catch (e) { showToast(e.message); }
+    };
+
+    window.rescueJob = async function(jobId) {
+      if (!jobId || state.queuedRescueIds.has(jobId)) return;
+      state.queuedRescueIds.add(jobId);
+      renderList();
+      try {
+        await api("/api/mobile/action", {
+          method: "POST",
+          body: JSON.stringify({ action_type: "rescue_job", job_id: jobId, payload: {} }),
+        });
+        showToast(
+          state.pcOnline
+            ? "Queued for PC — Gemini Stage 3 will analyze this job shortly."
+            : "Queued — your PC will analyze this job as soon as it syncs."
+        );
+      } catch (e) {
+        state.queuedRescueIds.delete(jobId);
+        renderList();
+        showToast(e.message);
+      }
     };
 
     window.saveMobileLetter = async function() {

@@ -186,7 +186,10 @@ STAGE 3 OUTPUT CONTRACT (STRICT)
 
 
 def _build_job_user_prompt(
-    job: dict[str, Any], custom_note: str = "", learned_block: str = ""
+    job: dict[str, Any],
+    custom_note: str = "",
+    learned_block: str = "",
+    force_accept: bool = False,
 ) -> str:
     """Variable job payload + retrieved Training Center / Portfolio context placed at the end for implicit caching."""
     attachment_filenames = [
@@ -239,6 +242,14 @@ def _build_job_user_prompt(
         "Analyze the following Upwork job post that passed Stage 1 local filtering and return the structured JSON output:\n\n"
         f"{json.dumps(job_payload, indent=2, ensure_ascii=False)}"
     )
+    if force_accept:
+        parts.append(
+            "RESCUED JOB OVERRIDE (MANDATORY):\n"
+            "The user explicitly chose 'Rescue & Analyze' to override an earlier rejection on this job. "
+            "You MUST set is_rejected = false and reject_reason = '' regardless of budget, country, calls, or test rules. "
+            "Still produce the full Bangla summary bullets, honest extra_warning_flags so the user sees any risks clearly, "
+            "portfolio_note, English cover_letter in Nova's real voice, and screening_answers."
+        )
     if custom_note.strip():
         parts.append(
             "ADDITIONAL USER INSTRUCTION FOR REGENERATION (MUST APPLY):\n"
@@ -293,6 +304,7 @@ def analyze_job_with_gemini(
     model: Optional[str] = None,
     custom_note: str = "",
     operation: str = "analyze",
+    force_accept: bool = False,
 ) -> tuple[GeminiJobAnalysis, dict[str, Any]]:
     cfg = load_config()
     key = (api_key or cfg.gemini_api_key or "").strip()
@@ -301,7 +313,7 @@ def analyze_job_with_gemini(
         raise RuntimeError("Gemini API key is not configured. Please add it in Settings.")
 
     # $0 local retrieval of Portfolio Routing Rules, Style Rules, Niche Playbooks & Similar Past Edits
-    learned = build_learned_context_for_job(job, increment_hits=(operation == "analyze"))
+    learned = build_learned_context_for_job(job, increment_hits=(operation in ("analyze", "rescue")))
     if learned.get("detected_niche") and not job.get("niche"):
         job["niche"] = learned["detected_niche"]
 
@@ -309,7 +321,10 @@ def analyze_job_with_gemini(
     response = client.models.generate_content(
         model=use_model,
         contents=_build_job_user_prompt(
-            job, custom_note=custom_note, learned_block=learned.get("prompt_block", "")
+            job,
+            custom_note=custom_note,
+            learned_block=learned.get("prompt_block", ""),
+            force_accept=force_accept,
         ),
         config=types.GenerateContentConfig(
             system_instruction=get_static_system_instruction(),
@@ -337,8 +352,9 @@ def analyze_job_with_gemini(
         raise RuntimeError("Gemini returned an empty response.")
 
     parsed = GeminiJobAnalysis.model_validate_json(raw_text)
-    if custom_note.strip():
+    if custom_note.strip() or force_accept:
         parsed.is_rejected = False
+        parsed.reject_reason = ""
     parsed = _postprocess_analysis(parsed)
     return parsed, usage
 
