@@ -34,7 +34,37 @@ const SCANNER_CONTROL_ACTIONS = new Set([
   "scan_now",
   "request_scan",
 ]);
-const PC_ONLINE_WINDOW_MS = 120 * 1000; // 2 minutes
+const PC_ONLINE_WINDOW_MS = 7 * 60 * 1000; // 7 minutes (matches 5-min throttled heartbeat)
+
+function sumRowsWritten(results: D1Result[] | D1Result | null | undefined): number {
+  if (!results) return 0;
+  const arr = Array.isArray(results) ? results : [results];
+  let total = 0;
+  for (const r of arr) {
+    const rw = Number((r as { meta?: { rows_written?: number } })?.meta?.rows_written || 0);
+    if (Number.isFinite(rw) && rw > 0) total += rw;
+  }
+  return total;
+}
+
+async function fetchPendingRemoteActions(env: Env, userId: string): Promise<Record<string, unknown>[]> {
+  const pendingRes = await env.DB.prepare(
+    `SELECT id, action_type, job_id, payload_json, created_at
+     FROM remote_actions
+     WHERE user_id = ? AND processed = 0
+     ORDER BY id ASC LIMIT 50`
+  )
+    .bind(userId)
+    .all<Record<string, unknown>>();
+
+  return (pendingRes.results || []).map((r) => ({
+    id: Number(r.id),
+    action_type: String(r.action_type),
+    job_id: String(r.job_id || ""),
+    payload: safeJsonParse(r.payload_json, {}),
+    created_at: String(r.created_at || ""),
+  }));
+}
 
 function jsonResponse(data: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
@@ -151,7 +181,7 @@ export default {
         return jsonResponse({
           ok: true,
           service: "Ash Upwork Job Hunter Cloud Sync",
-          version: "1.7.0",
+          version: "1.8.0",
           time_utc: new Date().toISOString(),
         });
       }
@@ -253,26 +283,31 @@ export default {
         );
       }
 
-      // 5. POST /api/sync/push — PC pushes latest jobs, proposals, portfolio & pulls pending mobile remote_actions
+      // 5. POST /api/sync/push — Delta-only PC push with no-op upsert guards & zero full-table rewrites
       if (path === "/api/sync/push" && request.method === "POST") {
         const user = await authenticatePc(request, env);
         if (!user) return jsonResponse({ error: "Unauthorized PC token" }, 401);
 
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
         const nowIso = new Date().toISOString();
-        const displayName = typeof body.display_name === "string" && body.display_name.trim()
-          ? body.display_name.trim().slice(0, 80)
-          : user.display_name;
+        const displayName =
+          typeof body.display_name === "string" && body.display_name.trim()
+            ? body.display_name.trim().slice(0, 80)
+            : user.display_name;
 
         const statements: D1PreparedStatement[] = [];
-        statements.push(
-          env.DB.prepare("UPDATE users SET last_pc_sync_at = ?, display_name = ? WHERE user_id = ?").bind(
-            nowIso,
-            displayName,
-            user.user_id
-          )
-        );
+        const rejectedStatements: D1PreparedStatement[] = [];
 
+        // Only update users.display_name when it genuinely changed (never rewrite last_pc_sync_at on users)
+        if (displayName && displayName !== (user.display_name || "")) {
+          statements.push(
+            env.DB.prepare(
+              "UPDATE users SET display_name = ? WHERE user_id = ? AND COALESCE(display_name, '') != ?"
+            ).bind(displayName, user.user_id, displayName)
+          );
+        }
+
+        // Single-row pc_status upsert only when explicitly provided in push payload
         const pcStatusBody =
           body.pc_status && typeof body.pc_status === "object"
             ? (body.pc_status as Record<string, unknown>)
@@ -297,10 +332,39 @@ export default {
           );
         }
 
+        // Explicit job deletions
+        const deletedJobIds = Array.isArray(body.deleted_job_ids)
+          ? (body.deleted_job_ids as unknown[]).map((x) => String(x || "").trim()).filter(Boolean)
+          : [];
+        for (const delId of deletedJobIds.slice(0, 100)) {
+          statements.push(
+            env.DB.prepare("DELETE FROM jobs WHERE user_id = ? AND job_id = ?").bind(user.user_id, delId)
+          );
+        }
+
+        // Delta jobs with no-op WHERE guard (identical content never triggers a D1 write)
         const jobs = Array.isArray(body.jobs) ? (body.jobs as Record<string, unknown>[]) : [];
+        const rescuedIdsToClean = new Set<string>();
         for (const j of jobs.slice(0, 200)) {
           const jobId = String(j.job_id || "").trim();
           if (!jobId) continue;
+          const title = String(j.title || "Upwork Job");
+          const budget = String(j.budget || "");
+          const niche = String(j.niche || "");
+          const country = String(j.country || "Unknown");
+          const connects = j.connects != null ? Number(j.connects) : null;
+          const warningsJson = JSON.stringify(j.warnings ?? []);
+          const banglaSummary = JSON.stringify(j.bangla_summary ?? []);
+          const portfolioNote = String(j.portfolio_note || "");
+          const coverLetter = String(j.cover_letter || "");
+          const screeningJson = JSON.stringify(j.screening_answers ?? []);
+          const attachmentsJson = JSON.stringify(j.attachments ?? []);
+          const applyUrl = String(j.apply_url || "");
+          const detailsUrl = String(j.details_url || "");
+          const status = String(j.status || "new");
+          const postedAt = String(j.posted_at || "");
+          const updatedAt = String(j.updated_at || nowIso);
+
           statements.push(
             env.DB.prepare(
               `INSERT INTO jobs (
@@ -325,33 +389,58 @@ export default {
                 details_url=excluded.details_url,
                 status=excluded.status,
                 posted_at=excluded.posted_at,
-                updated_at=excluded.updated_at`
+                updated_at=excluded.updated_at
+              WHERE
+                jobs.title != excluded.title OR
+                jobs.budget != excluded.budget OR
+                jobs.niche != excluded.niche OR
+                jobs.country != excluded.country OR
+                COALESCE(jobs.connects, -1) != COALESCE(excluded.connects, -1) OR
+                jobs.warnings_json != excluded.warnings_json OR
+                jobs.bangla_summary != excluded.bangla_summary OR
+                jobs.portfolio_note != excluded.portfolio_note OR
+                jobs.cover_letter != excluded.cover_letter OR
+                jobs.screening_answers_json != excluded.screening_answers_json OR
+                jobs.attachments_json != excluded.attachments_json OR
+                jobs.apply_url != excluded.apply_url OR
+                jobs.details_url != excluded.details_url OR
+                jobs.status != excluded.status OR
+                jobs.posted_at != excluded.posted_at`
             ).bind(
               user.user_id,
               jobId,
-              String(j.title || "Upwork Job"),
-              String(j.budget || ""),
-              String(j.niche || ""),
-              String(j.country || "Unknown"),
-              j.connects != null ? Number(j.connects) : null,
-              JSON.stringify(j.warnings ?? []),
-              JSON.stringify(j.bangla_summary ?? []),
-              String(j.portfolio_note || ""),
-              String(j.cover_letter || ""),
-              JSON.stringify(j.screening_answers ?? []),
-              JSON.stringify(j.attachments ?? []),
-              String(j.apply_url || ""),
-              String(j.details_url || ""),
-              String(j.status || "new"),
-              String(j.posted_at || ""),
-              String(j.updated_at || nowIso)
+              title,
+              budget,
+              niche,
+              country,
+              connects,
+              warningsJson,
+              banglaSummary,
+              portfolioNote,
+              coverLetter,
+              screeningJson,
+              attachmentsJson,
+              applyUrl,
+              detailsUrl,
+              status,
+              postedAt,
+              updatedAt
             )
           );
-          // If a job is now active (e.g., rescued), ensure it is removed from rejected_jobs
+          if (j.rescued === true) {
+            rescuedIdsToClean.add(jobId);
+          }
+        }
+
+        // Explicit proposal deletions + delta proposals with no-op WHERE guard
+        const deletedProposalIds = Array.isArray(body.deleted_proposal_ids)
+          ? (body.deleted_proposal_ids as unknown[]).map((x) => String(x || "").trim()).filter(Boolean)
+          : [];
+        for (const delPropId of deletedProposalIds.slice(0, 100)) {
           statements.push(
-            env.DB.prepare("DELETE FROM rejected_jobs WHERE user_id = ? AND job_id = ?").bind(
+            env.DB.prepare("DELETE FROM proposals WHERE user_id = ? AND proposal_id = ?").bind(
               user.user_id,
-              jobId
+              delPropId
             )
           );
         }
@@ -360,6 +449,14 @@ export default {
         for (const p of proposals.slice(0, 150)) {
           const propId = String(p.proposal_id || "").trim();
           if (!propId) continue;
+          const jobId = String(p.job_id || "");
+          const jobTitle = String(p.job_title || "Proposal");
+          const status = String(p.status || "sent");
+          const clientViewed = p.client_viewed === true ? 1 : p.client_viewed === false ? 0 : null;
+          const lastMsgAt = String(p.last_message_at || "");
+          const coverSent = String(p.cover_letter_sent || "");
+          const updatedAt = String(p.updated_at || nowIso);
+
           statements.push(
             env.DB.prepare(
               `INSERT INTO proposals (
@@ -373,30 +470,51 @@ export default {
                 client_viewed=excluded.client_viewed,
                 last_message_at=excluded.last_message_at,
                 cover_letter_sent=excluded.cover_letter_sent,
-                updated_at=excluded.updated_at`
+                updated_at=excluded.updated_at
+              WHERE
+                proposals.job_id != excluded.job_id OR
+                proposals.job_title != excluded.job_title OR
+                proposals.status != excluded.status OR
+                COALESCE(proposals.client_viewed, -1) != COALESCE(excluded.client_viewed, -1) OR
+                proposals.last_message_at != excluded.last_message_at OR
+                proposals.cover_letter_sent != excluded.cover_letter_sent`
             ).bind(
               user.user_id,
               propId,
-              String(p.job_id || ""),
-              String(p.job_title || "Proposal"),
-              String(p.status || "sent"),
-              p.client_viewed === true ? 1 : p.client_viewed === false ? 0 : null,
-              String(p.last_message_at || ""),
-              String(p.cover_letter_sent || ""),
-              String(p.updated_at || nowIso)
+              jobId,
+              jobTitle,
+              status,
+              clientViewed,
+              lastMsgAt,
+              coverSent,
+              updatedAt
             )
+          );
+        }
+
+        // Explicit portfolio deletions + delta portfolio_items with no-op WHERE guard (NO full-table wipe)
+        const deletedPortfolioIds = Array.isArray(body.deleted_portfolio_ids)
+          ? (body.deleted_portfolio_ids as unknown[]).map((x) => Number(x)).filter((n) => Number.isFinite(n))
+          : [];
+        for (const delPid of deletedPortfolioIds.slice(0, 100)) {
+          statements.push(
+            env.DB.prepare("DELETE FROM portfolio_items WHERE user_id = ? AND id = ?").bind(user.user_id, delPid)
           );
         }
 
         const portfolio = Array.isArray(body.portfolio_items)
           ? (body.portfolio_items as Record<string, unknown>[])
           : [];
-        if (body.replace_portfolio === true) {
-          statements.push(env.DB.prepare("DELETE FROM portfolio_items WHERE user_id = ?").bind(user.user_id));
-        }
         for (const it of portfolio.slice(0, 200)) {
           const itemId = Number(it.id);
           if (!Number.isFinite(itemId)) continue;
+          const title = String(it.title || "");
+          const niche = String(it.niche || "General");
+          const itemUrl = String(it.url || "");
+          const itemType = String(it.item_type || "folder");
+          const keywords = String(it.keywords || "");
+          const isAiVideo = it.is_ai_video ? 1 : 0;
+
           statements.push(
             env.DB.prepare(
               `INSERT INTO portfolio_items (
@@ -408,32 +526,30 @@ export default {
                 url=excluded.url,
                 item_type=excluded.item_type,
                 keywords=excluded.keywords,
-                is_ai_video=excluded.is_ai_video`
-            ).bind(
-              user.user_id,
-              itemId,
-              String(it.title || ""),
-              String(it.niche || "General"),
-              String(it.url || ""),
-              String(it.item_type || "folder"),
-              String(it.keywords || ""),
-              it.is_ai_video ? 1 : 0
-            )
+                is_ai_video=excluded.is_ai_video
+              WHERE
+                portfolio_items.title != excluded.title OR
+                portfolio_items.niche != excluded.niche OR
+                portfolio_items.url != excluded.url OR
+                portfolio_items.item_type != excluded.item_type OR
+                portfolio_items.keywords != excluded.keywords OR
+                portfolio_items.is_ai_video != excluded.is_ai_video`
+            ).bind(user.user_id, itemId, title, niche, itemUrl, itemType, keywords, isAiVideo)
           );
         }
 
-        const rejectedJobs = Array.isArray(body.rejected_jobs)
-          ? (body.rejected_jobs as Record<string, unknown>[])
-          : [];
-        if (body.replace_rejected === true) {
-          statements.push(
-            env.DB.prepare("DELETE FROM rejected_jobs WHERE user_id = ?").bind(user.user_id)
-          );
+        // Explicit rejected_jobs deletions only (removed full-table replace_rejected wipe)
+        const explicitDeletedRej = new Set<string>(rescuedIdsToClean);
+        for (const listKey of ["deleted_rejected_ids", "removed_rejected_ids"] as const) {
+          const arr = body[listKey];
+          if (Array.isArray(arr)) {
+            for (const x of arr) {
+              const s = String(x || "").trim();
+              if (s) explicitDeletedRej.add(s);
+            }
+          }
         }
-        const removedRejIds = Array.isArray(body.removed_rejected_ids)
-          ? (body.removed_rejected_ids as unknown[]).map((x) => String(x || "").trim()).filter(Boolean)
-          : [];
-        for (const remId of removedRejIds.slice(0, 100)) {
+        for (const remId of Array.from(explicitDeletedRej).slice(0, 100)) {
           statements.push(
             env.DB.prepare("DELETE FROM rejected_jobs WHERE user_id = ? AND job_id = ?").bind(
               user.user_id,
@@ -441,10 +557,24 @@ export default {
             )
           );
         }
+
+        // Delta rejected_jobs with no-op WHERE guard
+        const rejectedJobs = Array.isArray(body.rejected_jobs)
+          ? (body.rejected_jobs as Record<string, unknown>[])
+          : [];
         for (const r of rejectedJobs.slice(0, 200)) {
           const rejJobId = String(r.job_id || "").trim();
           if (!rejJobId) continue;
-          statements.push(
+          const title = String(r.title || "Untitled Job");
+          const budget = String(r.budget || "");
+          const country = String(r.country || "Unknown");
+          const connects = r.connects != null ? Number(r.connects) : null;
+          const rejectStage = String(r.reject_stage || "Stage 1");
+          const rejectReason = String(r.reject_reason || "Rejected");
+          const detailsUrl = String(r.details_url || "");
+          const rejectedAt = String(r.rejected_at || nowIso);
+
+          rejectedStatements.push(
             env.DB.prepare(
               `INSERT INTO rejected_jobs (
                 user_id, job_id, title, budget, country, connects,
@@ -458,25 +588,53 @@ export default {
                 reject_stage=excluded.reject_stage,
                 reject_reason=excluded.reject_reason,
                 details_url=excluded.details_url,
-                rejected_at=excluded.rejected_at`
+                rejected_at=excluded.rejected_at
+              WHERE
+                rejected_jobs.title != excluded.title OR
+                rejected_jobs.budget != excluded.budget OR
+                rejected_jobs.country != excluded.country OR
+                COALESCE(rejected_jobs.connects, -1) != COALESCE(excluded.connects, -1) OR
+                rejected_jobs.reject_stage != excluded.reject_stage OR
+                rejected_jobs.reject_reason != excluded.reject_reason OR
+                rejected_jobs.details_url != excluded.details_url`
             ).bind(
               user.user_id,
               rejJobId,
-              String(r.title || "Untitled Job"),
-              String(r.budget || ""),
-              String(r.country || "Unknown"),
-              r.connects != null ? Number(r.connects) : null,
-              String(r.reject_stage || "Stage 1"),
-              String(r.reject_reason || "Rejected"),
-              String(r.details_url || ""),
-              String(r.rejected_at || nowIso)
+              title,
+              budget,
+              country,
+              connects,
+              rejectStage,
+              rejectReason,
+              detailsUrl,
+              rejectedAt
             )
           );
         }
-        if (rejectedJobs.length > 0) {
-          // Prune older rejected_jobs beyond the latest 200 per user to keep D1 lean
-          statements.push(
-            env.DB.prepare(
+
+        let totalRowsWritten = 0;
+        // Execute main delta batches (0 writes if statements is empty)
+        for (let i = 0; i < statements.length; i += 50) {
+          const batchRes = await env.DB.batch(statements.slice(i, i + 50));
+          totalRowsWritten += sumRowsWritten(batchRes);
+        }
+
+        // Execute rejected_jobs delta batches and prune ONLY if new rejected rows were actually written AND count > 200
+        let rejectedRowsWritten = 0;
+        for (let i = 0; i < rejectedStatements.length; i += 50) {
+          const batchRes = await env.DB.batch(rejectedStatements.slice(i, i + 50));
+          const rw = sumRowsWritten(batchRes);
+          rejectedRowsWritten += rw;
+          totalRowsWritten += rw;
+        }
+        if (rejectedRowsWritten > 0) {
+          const countRow = await env.DB.prepare(
+            "SELECT COUNT(*) AS cnt FROM rejected_jobs WHERE user_id = ?"
+          )
+            .bind(user.user_id)
+            .first<{ cnt: number }>();
+          if (Number(countRow?.cnt || 0) > 200) {
+            const pruneRes = await env.DB.prepare(
               `DELETE FROM rejected_jobs
                WHERE user_id = ?
                  AND job_id NOT IN (
@@ -485,32 +643,14 @@ export default {
                    ORDER BY rejected_at DESC
                    LIMIT 200
                  )`
-            ).bind(user.user_id, user.user_id)
-          );
+            )
+              .bind(user.user_id, user.user_id)
+              .run();
+            totalRowsWritten += sumRowsWritten(pruneRes);
+          }
         }
 
-        // Execute in D1 batches of 50 statements
-        for (let i = 0; i < statements.length; i += 50) {
-          await env.DB.batch(statements.slice(i, i + 50));
-        }
-
-        // Fetch pending mobile remote_actions strictly for this user_id
-        const pendingRes = await env.DB.prepare(
-          `SELECT id, action_type, job_id, payload_json, created_at
-           FROM remote_actions
-           WHERE user_id = ? AND processed = 0
-           ORDER BY id ASC LIMIT 50`
-        )
-          .bind(user.user_id)
-          .all<Record<string, unknown>>();
-
-        const remoteActions = (pendingRes.results || []).map((r) => ({
-          id: Number(r.id),
-          action_type: String(r.action_type),
-          job_id: String(r.job_id || ""),
-          payload: safeJsonParse(r.payload_json, {}),
-          created_at: String(r.created_at || ""),
-        }));
+        const remoteActions = await fetchPendingRemoteActions(env, user.user_id);
 
         return jsonResponse({
           ok: true,
@@ -519,11 +659,25 @@ export default {
           proposals_upserted: proposals.length,
           portfolio_upserted: portfolio.length,
           rejected_upserted: rejectedJobs.length,
+          rows_written: totalRowsWritten,
           remote_actions: remoteActions,
         });
       }
 
-      // 5b. POST /api/sync/heartbeat — Lightweight 30s PC status heartbeat & action poll (zero job uploads)
+      // 5a. GET /api/sync/poll — Zero-write 30s action poll (strictly 0 rows_written)
+      if (path === "/api/sync/poll" && request.method === "GET") {
+        const user = await authenticatePc(request, env);
+        if (!user) return jsonResponse({ error: "Unauthorized PC token" }, 401);
+
+        const remoteActions = await fetchPendingRemoteActions(env, user.user_id);
+        return jsonResponse({
+          ok: true,
+          rows_written: 0,
+          remote_actions: remoteActions,
+        });
+      }
+
+      // 5b. POST /api/sync/heartbeat — Consolidated single-row pc_status write (NEVER writes to users)
       if (path === "/api/sync/heartbeat" && request.method === "POST") {
         const user = await authenticatePc(request, env);
         if (!user) return jsonResponse({ error: "Unauthorized PC token" }, 401);
@@ -539,12 +693,7 @@ export default {
         const nextScanAt = String(body.next_scan_at || "").trim();
         const apiCost = Number(body.today_api_cost || 0) || 0;
 
-        await env.DB.batch([
-          env.DB.prepare("UPDATE users SET last_pc_sync_at = ?, display_name = ? WHERE user_id = ?").bind(
-            nowIso,
-            displayName,
-            user.user_id
-          ),
+        const hbStmts: D1PreparedStatement[] = [
           env.DB.prepare(
             `INSERT INTO pc_status (
               user_id, scanner_paused, scan_in_progress, next_scan_at, today_api_cost, updated_at
@@ -556,28 +705,25 @@ export default {
               today_api_cost=excluded.today_api_cost,
               updated_at=excluded.updated_at`
           ).bind(user.user_id, pausedInt, scanningInt, nextScanAt, apiCost, nowIso),
-        ]);
+        ];
 
-        const pendingRes = await env.DB.prepare(
-          `SELECT id, action_type, job_id, payload_json, created_at
-           FROM remote_actions
-           WHERE user_id = ? AND processed = 0
-           ORDER BY id ASC LIMIT 50`
-        )
-          .bind(user.user_id)
-          .all<Record<string, unknown>>();
+        // Only touch users if display_name actually changed (0 writes on normal heartbeats)
+        if (displayName && displayName !== (user.display_name || "")) {
+          hbStmts.push(
+            env.DB.prepare(
+              "UPDATE users SET display_name = ? WHERE user_id = ? AND COALESCE(display_name, '') != ?"
+            ).bind(displayName, user.user_id, displayName)
+          );
+        }
 
-        const remoteActions = (pendingRes.results || []).map((r) => ({
-          id: Number(r.id),
-          action_type: String(r.action_type),
-          job_id: String(r.job_id || ""),
-          payload: safeJsonParse(r.payload_json, {}),
-          created_at: String(r.created_at || ""),
-        }));
+        const hbRes = await env.DB.batch(hbStmts);
+        const rowsWritten = sumRowsWritten(hbRes);
+        const remoteActions = await fetchPendingRemoteActions(env, user.user_id);
 
         return jsonResponse({
           ok: true,
           synced_at: nowIso,
+          rows_written: rowsWritten,
           remote_actions: remoteActions,
         });
       }
@@ -709,7 +855,7 @@ export default {
           .map((r) => String(r.job_id || "").trim())
           .filter(Boolean);
 
-        const lastSyncIso = String(user.last_pc_sync_at || "");
+        const lastSyncIso = String((pcStatusRow && pcStatusRow.updated_at) || user.last_pc_sync_at || "");
         const lastSyncMs = lastSyncIso ? Date.parse(lastSyncIso) : NaN;
         const pcOnline = Number.isFinite(lastSyncMs) && Date.now() - lastSyncMs <= PC_ONLINE_WINDOW_MS;
 

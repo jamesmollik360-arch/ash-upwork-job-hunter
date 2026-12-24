@@ -12,7 +12,7 @@ val appVersionName: String = (project.findProperty("appVersion") as String?)
     ?.trim()
     ?.removePrefix("v")
     ?.takeIf { it.isNotEmpty() }
-    ?: "1.7.0"
+    ?: "1.8.0"
 
 // Monotonic semver-derived versionCode (e.g. 1.5.0 -> 10500, 1.5.1 -> 10501, 2.0.0 -> 20000)
 // Guarantees every new release has a strictly higher versionCode than all previous APKs.

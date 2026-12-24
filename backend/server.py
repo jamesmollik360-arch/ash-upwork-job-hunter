@@ -1211,6 +1211,7 @@ async def api_create_portfolio_item(body: PortfolioItemCreatePayload):
             is_ai_video=body.is_ai_video,
             notes=body.notes,
         )
+        cloud_sync_manager.trigger_push_async(include_portfolio=True)
         return {"item": item, "usage": get_usage_summary()}
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Could not save portfolio item: {exc}")
@@ -1221,6 +1222,7 @@ async def api_update_portfolio_item(item_id: int, body: PortfolioItemPatchPayloa
     updated = update_portfolio_item(item_id, body.model_dump(exclude_none=True))
     if not updated:
         raise HTTPException(status_code=404, detail="Portfolio item not found")
+    cloud_sync_manager.trigger_push_async(include_portfolio=True)
     return {"item": updated}
 
 
@@ -1228,6 +1230,7 @@ async def api_update_portfolio_item(item_id: int, body: PortfolioItemPatchPayloa
 async def api_delete_portfolio_item(item_id: int):
     if not delete_portfolio_item(item_id):
         raise HTTPException(status_code=404, detail="Portfolio item not found")
+    cloud_sync_manager.trigger_push_async(include_portfolio=True)
     return {"deleted": True, "usage": get_usage_summary()}
 
 

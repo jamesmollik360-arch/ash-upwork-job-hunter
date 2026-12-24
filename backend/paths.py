@@ -96,6 +96,10 @@ def get_oauth_tokens_path() -> Path:
     return get_user_data_dir() / "upwork_oauth_tokens.json"
 
 
+def get_sync_state_path() -> Path:
+    return get_user_data_dir() / "sync_state.json"
+
+
 def get_icon_ico_path() -> Path:
     return get_assets_dir() / "icon.ico"
 

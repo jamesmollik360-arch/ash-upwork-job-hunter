@@ -68,7 +68,7 @@ echo.
 
 if exist "..\AppUpdateHelper\tools\publish_helper.py" (
     echo Generating AppUpdateHelper manifest.json snippet + SHA-256...
-    ".venv\Scripts\python.exe" "..\AppUpdateHelper\tools\publish_helper.py" "%OUT_EXE%" --id ash_upwork_job_hunter --name "Ash Upwork Job Hunter" --exe-name "AshUpworkJobHunter.exe" --inno-app-id "{B4E7F2A9-3C18-4D65-9E41-7A2F8B6C0D19}_is1" --version "%APP_VER%" --url "https://github.com/jamesmollik360-arch/ash-upwork-job-hunter/releases/download/v%APP_VER%/AshUpworkJobHunter_Setup_v%APP_VER%.exe" --changelog "v1.7.0: Built-in Antigravity MCP Server (18 dual-mode tools + 4 resources via AshUpworkJobHunter.exe --mcp) + 1-Click Antigravity & Multi-Agent MCP Connector in Settings with live stdio handshake self-test."
+    ".venv\Scripts\python.exe" "..\AppUpdateHelper\tools\publish_helper.py" "%OUT_EXE%" --id ash_upwork_job_hunter --name "Ash Upwork Job Hunter" --exe-name "AshUpworkJobHunter.exe" --inno-app-id "{B4E7F2A9-3C18-4D65-9E41-7A2F8B6C0D19}_is1" --version "%APP_VER%" --url "https://github.com/jamesmollik360-arch/ash-upwork-job-hunter/releases/download/v%APP_VER%/AshUpworkJobHunter_Setup_v%APP_VER%.exe" --changelog "v1.8.0: Delta-only Cloud Sync (99.6% lower Cloudflare D1 writes, <500 rows/day), zero-write 30s remote polling (GET /api/sync/poll), 5-min throttled single-row heartbeats, and no-op upsert guards."
 )
 goto :eof
 

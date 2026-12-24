@@ -110,7 +110,7 @@ class ScanOrchestrator:
                     next_run_time=datetime.now(timezone.utc) + timedelta(hours=24),
                 )
             if self.cloud_sync is not None:
-                # Decoupled 30-second Cloud Hub heartbeat & remote action poll (runs even when scanner is PAUSED)
+                # Decoupled 30-second zero-write poll + 5-min throttled heartbeat (runs even when scanner is PAUSED)
                 self.scheduler.add_job(
                     self._cloud_poll_tick,
                     trigger=IntervalTrigger(seconds=30),
@@ -126,7 +126,7 @@ class ScanOrchestrator:
 
     async def _cloud_poll_tick(self) -> None:
         if self.cloud_sync is not None:
-            await self.cloud_sync.heartbeat()
+            await self.cloud_sync.poll_and_heartbeat(force_heartbeat=False)
 
     async def _proposal_poll_tick(self) -> None:
         if self.sync_service is not None:
@@ -225,7 +225,7 @@ class ScanOrchestrator:
                 else ("Running demo test batch..." if mode == "demo" else "Scanning Upwork (video & editor)...")
             )
             self.broadcast("scheduler_state", self.get_scheduler_state())
-            if self.cloud_sync is not None:
+            if self.cloud_sync is not None and mode in ("manual", "backfill"):
                 self.cloud_sync.trigger_heartbeat_async()
 
             stats: dict[str, Any] = {
@@ -289,7 +289,7 @@ class ScanOrchestrator:
                     "mcp": self.mcp.get_status(),
                 })
                 if self.cloud_sync is not None:
-                    self.cloud_sync.trigger_push_async(full_snapshot=True)
+                    self.cloud_sync.trigger_push_async(full_snapshot=False, include_portfolio=False)
             return stats
 
     async def _fetch_recent_candidates(self, limit_per_query: int = 5) -> list[dict[str, Any]]:
