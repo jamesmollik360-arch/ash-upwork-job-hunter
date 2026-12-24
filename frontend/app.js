@@ -293,7 +293,7 @@ async function bootstrapData() {
   document.getElementById("stat-active-model").textContent = data.gemini_model || "--";
   document.getElementById("settings-data-dir").textContent = data.data_dir || "%APPDATA%\\AshUpworkJobHunter\\";
 
-  const verText = `v${data.app_version || "1.9.0"}`;
+  const verText = `v${data.app_version || "1.9.1"}`;
   const v1 = document.getElementById("stat-app-version");
   const v2 = document.getElementById("settings-app-version");
   if (v1) v1.textContent = verText;

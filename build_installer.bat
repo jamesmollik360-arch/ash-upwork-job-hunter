@@ -68,7 +68,7 @@ echo.
 
 if exist "..\AppUpdateHelper\tools\publish_helper.py" (
     echo Generating AppUpdateHelper manifest.json snippet + SHA-256...
-    ".venv\Scripts\python.exe" "..\AppUpdateHelper\tools\publish_helper.py" "%OUT_EXE%" --id ash_upwork_job_hunter --name "Ash Upwork Job Hunter" --exe-name "AshUpworkJobHunter.exe" --inno-app-id "{B4E7F2A9-3C18-4D65-9E41-7A2F8B6C0D19}_is1" --version "%APP_VER%" --url "https://github.com/jamesmollik360-arch/ash-upwork-job-hunter/releases/download/v%APP_VER%/AshUpworkJobHunter_Setup_v%APP_VER%.exe" --changelog "v1.9.0: All 9 mobile app fixes + new app icon (proposal count, full original job post under Cover Letter, non-overlapping top bar, Portfolio Copy button, Noto Sans Bengali tabular numbers, strict chronological sorting, Back-to-Home + exit confirm, approved-only sound notifications)."
+    ".venv\Scripts\python.exe" "..\AppUpdateHelper\tools\publish_helper.py" "%OUT_EXE%" --id ash_upwork_job_hunter --name "Ash Upwork Job Hunter" --exe-name "AshUpworkJobHunter.exe" --inno-app-id "{B4E7F2A9-3C18-4D65-9E41-7A2F8B6C0D19}_is1" --version "%APP_VER%" --url "https://github.com/jamesmollik360-arch/ash-upwork-job-hunter/releases/download/v%APP_VER%/AshUpworkJobHunter_Setup_v%APP_VER%.exe" --changelog "v1.9.1: Updated Windows desktop app logo (app_icon.png, icon.png, multi-resolution icon.ico, taskbar, splash screen, system tray, and toast notifications) to match the new mobile companion logo."
 )
 goto :eof
 
