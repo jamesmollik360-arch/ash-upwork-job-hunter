@@ -36,6 +36,21 @@ const SCANNER_CONTROL_ACTIONS = new Set([
 ]);
 const PC_ONLINE_WINDOW_MS = 7 * 60 * 1000; // 7 minutes (matches 5-min throttled heartbeat)
 
+let cachedHasV190JobCols: boolean | null = null;
+
+async function hasV190JobColumns(env: Env): Promise<boolean> {
+  if (cachedHasV190JobCols === true) return true;
+  try {
+    const info = await env.DB.prepare("PRAGMA table_info(jobs)").all<{ name: string }>();
+    const names = new Set((info.results || []).map((r) => String(r.name || "").toLowerCase()));
+    const ok = names.has("proposals_count") && names.has("description");
+    if (ok) cachedHasV190JobCols = true;
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 function sumRowsWritten(results: D1Result[] | D1Result | null | undefined): number {
   if (!results) return 0;
   const arr = Array.isArray(results) ? results : [results];
@@ -181,7 +196,7 @@ export default {
         return jsonResponse({
           ok: true,
           service: "Ash Upwork Job Hunter Cloud Sync",
-          version: "1.8.0",
+          version: "1.9.0",
           time_utc: new Date().toISOString(),
         });
       }
@@ -344,6 +359,7 @@ export default {
 
         // Delta jobs with no-op WHERE guard (identical content never triggers a D1 write)
         const jobs = Array.isArray(body.jobs) ? (body.jobs as Record<string, unknown>[]) : [];
+        const hasV190Cols = jobs.length > 0 ? await hasV190JobColumns(env) : false;
         const rescuedIdsToClean = new Set<string>();
         for (const j of jobs.slice(0, 200)) {
           const jobId = String(j.job_id || "").trim();
@@ -363,70 +379,143 @@ export default {
           const detailsUrl = String(j.details_url || "");
           const status = String(j.status || "new");
           const postedAt = String(j.posted_at || "");
+          const proposalsCount = String(j.proposals_count || "");
+          const description = String(j.description || "");
           const updatedAt = String(j.updated_at || nowIso);
 
-          statements.push(
-            env.DB.prepare(
-              `INSERT INTO jobs (
-                user_id, job_id, title, budget, niche, country, connects,
-                warnings_json, bangla_summary, portfolio_note, cover_letter,
-                screening_answers_json, attachments_json, apply_url, details_url,
-                status, posted_at, updated_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-              ON CONFLICT(user_id, job_id) DO UPDATE SET
-                title=excluded.title,
-                budget=excluded.budget,
-                niche=excluded.niche,
-                country=excluded.country,
-                connects=excluded.connects,
-                warnings_json=excluded.warnings_json,
-                bangla_summary=excluded.bangla_summary,
-                portfolio_note=excluded.portfolio_note,
-                cover_letter=excluded.cover_letter,
-                screening_answers_json=excluded.screening_answers_json,
-                attachments_json=excluded.attachments_json,
-                apply_url=excluded.apply_url,
-                details_url=excluded.details_url,
-                status=excluded.status,
-                posted_at=excluded.posted_at,
-                updated_at=excluded.updated_at
-              WHERE
-                jobs.title != excluded.title OR
-                jobs.budget != excluded.budget OR
-                jobs.niche != excluded.niche OR
-                jobs.country != excluded.country OR
-                COALESCE(jobs.connects, -1) != COALESCE(excluded.connects, -1) OR
-                jobs.warnings_json != excluded.warnings_json OR
-                jobs.bangla_summary != excluded.bangla_summary OR
-                jobs.portfolio_note != excluded.portfolio_note OR
-                jobs.cover_letter != excluded.cover_letter OR
-                jobs.screening_answers_json != excluded.screening_answers_json OR
-                jobs.attachments_json != excluded.attachments_json OR
-                jobs.apply_url != excluded.apply_url OR
-                jobs.details_url != excluded.details_url OR
-                jobs.status != excluded.status OR
-                jobs.posted_at != excluded.posted_at`
-            ).bind(
-              user.user_id,
-              jobId,
-              title,
-              budget,
-              niche,
-              country,
-              connects,
-              warningsJson,
-              banglaSummary,
-              portfolioNote,
-              coverLetter,
-              screeningJson,
-              attachmentsJson,
-              applyUrl,
-              detailsUrl,
-              status,
-              postedAt,
-              updatedAt
-            )
-          );
+          if (hasV190Cols) {
+            statements.push(
+              env.DB.prepare(
+                `INSERT INTO jobs (
+                  user_id, job_id, title, budget, niche, country, connects,
+                  warnings_json, bangla_summary, portfolio_note, cover_letter,
+                  screening_answers_json, attachments_json, apply_url, details_url,
+                  status, posted_at, proposals_count, description, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(user_id, job_id) DO UPDATE SET
+                  title=excluded.title,
+                  budget=excluded.budget,
+                  niche=excluded.niche,
+                  country=excluded.country,
+                  connects=excluded.connects,
+                  warnings_json=excluded.warnings_json,
+                  bangla_summary=excluded.bangla_summary,
+                  portfolio_note=excluded.portfolio_note,
+                  cover_letter=excluded.cover_letter,
+                  screening_answers_json=excluded.screening_answers_json,
+                  attachments_json=excluded.attachments_json,
+                  apply_url=excluded.apply_url,
+                  details_url=excluded.details_url,
+                  status=excluded.status,
+                  posted_at=excluded.posted_at,
+                  proposals_count=excluded.proposals_count,
+                  description=excluded.description,
+                  updated_at=excluded.updated_at
+                WHERE
+                  jobs.title != excluded.title OR
+                  jobs.budget != excluded.budget OR
+                  jobs.niche != excluded.niche OR
+                  jobs.country != excluded.country OR
+                  COALESCE(jobs.connects, -1) != COALESCE(excluded.connects, -1) OR
+                  jobs.warnings_json != excluded.warnings_json OR
+                  jobs.bangla_summary != excluded.bangla_summary OR
+                  jobs.portfolio_note != excluded.portfolio_note OR
+                  jobs.cover_letter != excluded.cover_letter OR
+                  jobs.screening_answers_json != excluded.screening_answers_json OR
+                  jobs.attachments_json != excluded.attachments_json OR
+                  jobs.apply_url != excluded.apply_url OR
+                  jobs.details_url != excluded.details_url OR
+                  jobs.status != excluded.status OR
+                  jobs.posted_at != excluded.posted_at OR
+                  COALESCE(jobs.proposals_count, '') != excluded.proposals_count OR
+                  COALESCE(jobs.description, '') != excluded.description`
+              ).bind(
+                user.user_id,
+                jobId,
+                title,
+                budget,
+                niche,
+                country,
+                connects,
+                warningsJson,
+                banglaSummary,
+                portfolioNote,
+                coverLetter,
+                screeningJson,
+                attachmentsJson,
+                applyUrl,
+                detailsUrl,
+                status,
+                postedAt,
+                proposalsCount,
+                description,
+                updatedAt
+              )
+            );
+          } else {
+            statements.push(
+              env.DB.prepare(
+                `INSERT INTO jobs (
+                  user_id, job_id, title, budget, niche, country, connects,
+                  warnings_json, bangla_summary, portfolio_note, cover_letter,
+                  screening_answers_json, attachments_json, apply_url, details_url,
+                  status, posted_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(user_id, job_id) DO UPDATE SET
+                  title=excluded.title,
+                  budget=excluded.budget,
+                  niche=excluded.niche,
+                  country=excluded.country,
+                  connects=excluded.connects,
+                  warnings_json=excluded.warnings_json,
+                  bangla_summary=excluded.bangla_summary,
+                  portfolio_note=excluded.portfolio_note,
+                  cover_letter=excluded.cover_letter,
+                  screening_answers_json=excluded.screening_answers_json,
+                  attachments_json=excluded.attachments_json,
+                  apply_url=excluded.apply_url,
+                  details_url=excluded.details_url,
+                  status=excluded.status,
+                  posted_at=excluded.posted_at,
+                  updated_at=excluded.updated_at
+                WHERE
+                  jobs.title != excluded.title OR
+                  jobs.budget != excluded.budget OR
+                  jobs.niche != excluded.niche OR
+                  jobs.country != excluded.country OR
+                  COALESCE(jobs.connects, -1) != COALESCE(excluded.connects, -1) OR
+                  jobs.warnings_json != excluded.warnings_json OR
+                  jobs.bangla_summary != excluded.bangla_summary OR
+                  jobs.portfolio_note != excluded.portfolio_note OR
+                  jobs.cover_letter != excluded.cover_letter OR
+                  jobs.screening_answers_json != excluded.screening_answers_json OR
+                  jobs.attachments_json != excluded.attachments_json OR
+                  jobs.apply_url != excluded.apply_url OR
+                  jobs.details_url != excluded.details_url OR
+                  jobs.status != excluded.status OR
+                  jobs.posted_at != excluded.posted_at`
+              ).bind(
+                user.user_id,
+                jobId,
+                title,
+                budget,
+                niche,
+                country,
+                connects,
+                warningsJson,
+                banglaSummary,
+                portfolioNote,
+                coverLetter,
+                screeningJson,
+                attachmentsJson,
+                applyUrl,
+                detailsUrl,
+                status,
+                postedAt,
+                updatedAt
+              )
+            );
+          }
           if (j.rescued === true) {
             rescuedIdsToClean.add(jobId);
           }
@@ -757,7 +846,10 @@ export default {
 
         const [jobsRes, propsRes, portRes, rejRes, rescueQueueRes, pcStatusRow, pendingScannerRow] = await Promise.all([
           env.DB.prepare(
-            `SELECT * FROM jobs WHERE user_id = ? AND status != 'dismissed' ORDER BY updated_at DESC LIMIT 200`
+            `SELECT * FROM jobs WHERE user_id = ? AND status != 'dismissed'
+             ORDER BY CASE WHEN posted_at LIKE '____-__-__T%' THEN posted_at ELSE updated_at END DESC,
+                      updated_at DESC
+             LIMIT 200`
           )
             .bind(user.user_id)
             .all<Record<string, unknown>>(),
@@ -815,6 +907,8 @@ export default {
           details_url: String(r.details_url || ""),
           status: String(r.status || "new"),
           posted_at: String(r.posted_at || ""),
+          proposals_count: String(r.proposals_count || ""),
+          description: String(r.description || ""),
           updated_at: String(r.updated_at || ""),
         }));
 

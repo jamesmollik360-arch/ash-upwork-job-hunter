@@ -149,7 +149,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="18dp"
-                android:text="v1.3.0 · BY JAMIL MOLLICK"
+                android:text="v1.9.0 · BY JAMIL MOLLICK"
                 android:textColor="@color/text_muted"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -262,7 +262,7 @@
             android:background="@drawable/bg_pill_green"
             android:paddingHorizontal="14dp"
             android:paddingVertical="4dp"
-            android:text="v1.3.0"
+            android:text="v1.9.0"
             android:textColor="@color/text_white"
             android:textSize="12sp"
             android:textStyle="bold" />

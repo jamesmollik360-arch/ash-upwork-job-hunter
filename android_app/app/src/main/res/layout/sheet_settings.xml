@@ -24,7 +24,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:text="Ash Upwork Job Hunter · v1.3.0 · BY JAMIL MOLLICK"
+            android:text="Ash Upwork Job Hunter · v1.9.0 · BY JAMIL MOLLICK"
             android:textColor="@color/upwork_green"
             android:textSize="12sp" />
 

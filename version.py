@@ -3,7 +3,7 @@
 APP_NAME = "Ash Upwork Job Hunter"
 APP_SUBTITLE = "BY JAMIL MOLLICK"
 APP_TAGLINE = "Smart Upwork Job Scanner & Proposal Engine"
-APP_VERSION = "1.8.0"
+APP_VERSION = "1.9.0"
 APP_PUBLISHER = "Jamil Mollick"
 APP_COPYRIGHT = "© 2026 Ash Upwork Job Hunter by Jamil Mollick."
 APP_EXE_NAME = "AshUpworkJobHunter.exe"

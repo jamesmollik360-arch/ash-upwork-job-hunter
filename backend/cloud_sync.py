@@ -60,6 +60,20 @@ def _cloud_base_url() -> str:
     return (override or CLOUD_SYNC_URL).rstrip("/")
 
 
+def _normalize_iso_utc(raw: Any) -> str:
+    """Normalize any ISO-8601 timestamp to canonical UTC Z-suffix string for exact chronological sorting."""
+    s = str(raw or "").strip()
+    if not s:
+        return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except Exception:
+        return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def _fingerprint(obj: Any) -> str:
     raw = json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:20]
@@ -334,7 +348,9 @@ class CloudSyncManager:
                 "apply_url": j.get("apply_url") or "",
                 "details_url": j.get("details_url") or "",
                 "status": j.get("status") or "new",
-                "posted_at": j.get("posted_time_bd") or "",
+                "posted_at": _normalize_iso_utc(j.get("posted_at_utc") or j.get("created_at")),
+                "proposals_count": str(j.get("proposals") or "").strip(),
+                "description": str(j.get("description") or ""),
             }
             fp = _fingerprint(content_fields)
             if prev_state["jobs"].get(jid) != fp:

@@ -1,14 +1,20 @@
 package com.jamilmollick.ashupworkjobhunter
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.DownloadManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.view.View
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -23,6 +29,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -34,6 +41,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -67,6 +75,55 @@ class MainActivity : AppCompatActivity() {
             cb.onReceiveValue(uris)
         }
 
+    private val notificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !ApprovedJobNotifier.hasNotificationPermission(this)
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    inner class AndroidBridge {
+        @JavascriptInterface
+        fun copyToClipboard(text: String) {
+            runOnUiThread {
+                try {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("Ash Upwork Link", text))
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun onApprovedJobsLoaded(jsonArrayStr: String) {
+            scope.launch(Dispatchers.IO) {
+                try {
+                    val arr = JSONArray(jsonArrayStr)
+                    val list = mutableListOf<ApprovedJobItem>()
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val jid = obj.optString("job_id", "").trim()
+                        if (jid.isEmpty()) continue
+                        list.add(
+                            ApprovedJobItem(
+                                jobId = jid,
+                                title = obj.optString("title", "Upwork Job"),
+                                budget = obj.optString("budget", ""),
+                                niche = obj.optString("niche", ""),
+                            )
+                        )
+                    }
+                    ApprovedJobNotifier.notifyNewApprovedJobs(this@MainActivity, list)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -88,6 +145,9 @@ class MainActivity : AppCompatActivity() {
         txtSplashVersion.text = verLabel
         findViewById<TextView>(R.id.txtSetupVersion).text = "$verLabel · BY JAMIL MOLLICK"
 
+        ApprovedJobNotifier.ensureChannel(this)
+        requestNotificationPermissionIfNeeded()
+
         configureWebView()
         bindControls()
         setupBackNavigation()
@@ -98,6 +158,7 @@ class MainActivity : AppCompatActivity() {
         if (!prefs.isPaired()) {
             showPairingScreen()
         } else {
+            ApprovedJobCheckWorker.schedule(this)
             loadCloudDashboard()
         }
     }
@@ -144,6 +205,8 @@ class MainActivity : AppCompatActivity() {
             cacheMode = WebSettings.LOAD_DEFAULT
             userAgentString = "$userAgentString AshUpworkJobHunterAndroid/${BuildConfig.VERSION_NAME}"
         }
+
+        webView.addJavascriptInterface(AndroidBridge(), "AndroidBridge")
 
         webView.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(
@@ -301,6 +364,7 @@ class MainActivity : AppCompatActivity() {
                     prefs.userId = userId
                     prefs.linkedPcName = displayName
                     Toast.makeText(this@MainActivity, "Linked to $displayName!", Toast.LENGTH_SHORT).show()
+                    ApprovedJobCheckWorker.schedule(this@MainActivity)
                     loadCloudDashboard()
                 } else {
                     txtErr.text = res.second ?: "Invalid or expired Pairing Code."
@@ -447,14 +511,32 @@ class MainActivity : AppCompatActivity() {
         webView.loadUrl("${AppPrefs.BASE_URL}/?token=$encoded")
     }
 
+    private fun showExitConfirmDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("Exit App?")
+            .setMessage("Do you want to exit Ash Upwork Job Hunter?")
+            .setPositiveButton("Yes") { _, _ -> finish() }
+            .setNegativeButton("No") { dialog, _ -> dialog.dismiss() }
+            .setCancelable(true)
+            .show()
+    }
+
     private fun setupBackNavigation() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (webView.canGoBack() && offlineOverlay.visibility != View.VISIBLE && pairingOverlay.visibility != View.VISIBLE) {
-                    webView.goBack()
-                } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
+                if (offlineOverlay.visibility == View.VISIBLE || pairingOverlay.visibility == View.VISIBLE) {
+                    showExitConfirmDialog()
+                    return
+                }
+                webView.evaluateJavascript(
+                    "(function(){ try { return (window.__ashHandleBack ? window.__ashHandleBack() : 'at_home'); } catch(e) { return 'at_home'; } })()"
+                ) { result ->
+                    val cleaned = (result ?: "").trim().trim('"')
+                    if (cleaned == "handled") {
+                        // Already navigated back to Home (Job Feed) or closed detail drawer
+                        return@evaluateJavascript
+                    }
+                    showExitConfirmDialog()
                 }
             }
         })

@@ -1,5 +1,6 @@
 // Mobile-Optimized Upwork-Style Dark/Light Web UI served directly from Cloudflare Workers (GET /)
 // Works 24/7 even when the user's Windows PC is asleep or powered off.
+import { APP_ICON_DATA_URI } from "./app_icon";
 
 export const MOBILE_UI_HTML = `<!DOCTYPE html>
 <html lang="en">
@@ -7,9 +8,10 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Ash Upwork Job Hunter — Mobile Cloud</title>
+  <link rel="icon" type="image/png" href="${APP_ICON_DATA_URI}" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script>
     (function(){
       try {
@@ -41,7 +43,7 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
       --danger-text: #c5221f;
       --blue-bg: #edf3fb;
       --blue-text: #274c77;
-      --font: "Plus Jakarta Sans", "Hind Siliguri", system-ui, -apple-system, sans-serif;
+      --font: "Plus Jakarta Sans", "Noto Sans Bengali", system-ui, -apple-system, sans-serif;
     }
     html[data-theme="dark"] {
       color-scheme: dark;
@@ -69,6 +71,7 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       font-family: var(--font);
+      font-variant-numeric: tabular-nums;
       background: var(--bg-page);
       color: var(--text-primary);
       font-size: 14px;
@@ -84,10 +87,12 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
       padding: 10px 14px;
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
     }
+    .brand-wrap { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .brand-logo { width: 28px; height: 28px; border-radius: 7px; flex-shrink: 0; display: block; }
     .brand { display: flex; flex-direction: column; line-height: 1.15; }
     .brand-title { font-weight: 700; font-size: 15px; letter-spacing: -0.02em; }
     .brand-sub { font-size: 9.5px; font-weight: 700; letter-spacing: 0.09em; color: var(--green); text-transform: uppercase; }
-    .top-actions { display: flex; align-items: center; gap: 6px; padding-right: 44px; }
+    .top-actions { display: flex; align-items: center; gap: 6px; padding-right: 52px; }
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 5px;
       border-radius: 999px; border: 1.5px solid transparent;
@@ -203,13 +208,14 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
       background: var(--bg-card); border: 1px solid var(--border);
       border-radius: 14px; padding: 14px;
     }
-    .card-title { font-size: 15.5px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.35; margin: 6px 0 4px; }
-    .meta { font-size: 12px; color: var(--text-secondary); }
+    .card-title { font-size: 15.5px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.35; margin: 6px 0 4px; font-variant-numeric: tabular-nums; }
+    .meta { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
     .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
     .pill {
       display: inline-flex; align-items: center; gap: 4px;
       padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
       background: var(--bg-surface); border: 1px solid var(--border); color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
     }
     .pill-blue { background: var(--blue-bg); color: var(--blue-text); border-color: transparent; }
     .pill-warn { background: var(--warn-bg); color: var(--warn-text); border-color: var(--warn-border); }
@@ -222,17 +228,27 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
       background: var(--bg-page); overflow-y: auto; padding-bottom: 32px;
     }
     .drawer-head {
-      position: sticky; top: 0; background: var(--bg-card);
-      border-bottom: 1px solid var(--border); padding: 12px 14px;
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      position: sticky; top: 0; z-index: 10; background: var(--bg-card);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 62px 10px 12px;
+      display: flex; align-items: center; justify-content: flex-start; gap: 8px;
+      flex-wrap: nowrap; min-height: 58px;
     }
+    .drawer-head .btn { padding: 7px 11px; font-size: 12.5px; flex-shrink: 0; }
     .drawer-body { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
-    .bangla-list { padding-left: 18px; font-size: 14.5px; line-height: 1.65; }
-    .bangla-list li { margin-bottom: 4px; }
+    .bangla-list { padding-left: 18px; font-size: 14.5px; line-height: 1.7; font-family: "Noto Sans Bengali", var(--font); font-variant-numeric: tabular-nums; }
+    .bangla-list li { margin-bottom: 5px; }
     .note-box {
       background: var(--bg-green-tint); border-left: 3px solid var(--green);
-      padding: 9px 11px; border-radius: 8px; font-size: 14px; line-height: 1.65; margin-top: 8px;
+      padding: 9px 11px; border-radius: 8px; font-size: 14px; line-height: 1.7; margin-top: 8px;
+      font-family: "Noto Sans Bengali", var(--font); font-variant-numeric: tabular-nums;
     }
+    .orig-desc {
+      white-space: pre-wrap; word-break: break-word; font-size: 13.5px; line-height: 1.62;
+      color: var(--text-primary); font-variant-numeric: tabular-nums;
+    }
+    .port-link-text { font-size: 12px; color: var(--text-secondary); word-break: break-all; margin-top: 4px; }
+    .port-actions { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
     .warn-box {
       background: var(--warn-bg); border: 1px solid var(--warn-border);
       border-radius: 12px; padding: 10px 12px; color: var(--warn-text); font-size: 13.5px; line-height: 1.6;
@@ -264,6 +280,7 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
 <body>
   <!-- Web Fallback Pairing Screen (only shown if opened in a browser without mobile_token) -->
   <div id="pair-screen" class="pair-screen hidden">
+    <img src="${APP_ICON_DATA_URI}" alt="Ash Upwork Job Hunter" style="width:64px;height:64px;border-radius:14px;margin-bottom:12px;" />
     <div style="font-size:22px;font-weight:700;">Ash Upwork Job Hunter</div>
     <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;color:#14a800;margin-top:3px;">BY JAMIL MOLLICK · CLOUD SYNC</div>
     <div class="pair-card">
@@ -278,9 +295,12 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
   <!-- Main Mobile Dashboard -->
   <div id="app-root" class="hidden">
     <header class="topbar">
-      <div class="brand">
-        <span class="brand-title">Ash Upwork Job Hunter</span>
-        <span class="brand-sub">BY JAMIL MOLLICK</span>
+      <div class="brand-wrap">
+        <img class="brand-logo" src="${APP_ICON_DATA_URI}" alt="Logo" />
+        <div class="brand">
+          <span class="brand-title">Ash Upwork Job Hunter</span>
+          <span class="brand-sub">BY JAMIL MOLLICK</span>
+        </div>
       </div>
       <div class="top-actions">
         <button id="btn-theme" class="btn btn-ghost btn-sm" title="Toggle Dark/Light">Theme</button>
@@ -324,10 +344,8 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
   <div id="detail-drawer" class="drawer hidden">
     <div class="drawer-head">
       <button id="btn-close-drawer" class="btn btn-ghost btn-sm">&larr; Back</button>
-      <div style="display:flex;gap:6px;">
-        <button id="btn-d-apply" class="btn btn-primary btn-sm">Apply now</button>
-        <button id="btn-d-details" class="btn btn-outline btn-sm">Details</button>
-      </div>
+      <button id="btn-d-apply" class="btn btn-primary btn-sm">Apply now</button>
+      <button id="btn-d-details" class="btn btn-outline btn-sm">Details</button>
     </div>
     <div id="drawer-body" class="drawer-body"></div>
   </div>
@@ -409,6 +427,56 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
       document.getElementById("pair-screen").classList.add("hidden");
       document.getElementById("app-root").classList.remove("hidden");
     }
+
+    function fmtPosted(iso) {
+      if (!iso) return "Recent";
+      const s = String(iso).trim();
+      const ms = Date.parse(s);
+      if (!Number.isFinite(ms) || s.indexOf("T") === -1) return s;
+      const d = new Date(ms);
+      const now = new Date();
+      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+      const diffDays = Math.round((todayStart - dayStart) / 86400000);
+      let h = d.getHours();
+      const m = String(d.getMinutes()).padStart(2, "0");
+      const ampm = h >= 12 ? "PM" : "AM";
+      h = h % 12 || 12;
+      const timeStr = h + ":" + m + " " + ampm;
+      if (diffDays === 0) return "Today, " + timeStr;
+      if (diffDays === 1) return "Yesterday, " + timeStr;
+      const months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+      return months[d.getMonth()] + " " + d.getDate() + ", " + timeStr;
+    }
+
+    function parseJobEpoch(j) {
+      if (!j) return 0;
+      const p = j.posted_at ? Date.parse(String(j.posted_at)) : NaN;
+      if (Number.isFinite(p) && String(j.posted_at).indexOf("T") !== -1) return p;
+      const u = j.updated_at ? Date.parse(String(j.updated_at)) : NaN;
+      return Number.isFinite(u) ? u : 0;
+    }
+
+    function switchTab(tabName) {
+      state.tab = tabName || "feed";
+      document.querySelectorAll(".tab-btn").forEach(x => x.classList.toggle("active", x.dataset.tab === state.tab));
+      document.getElementById("rejected-stage-bar").classList.toggle("hidden", state.tab !== "rejected");
+      renderList();
+      window.scrollTo({ top: 0, behavior: "auto" });
+    }
+
+    window.__ashHandleBack = function() {
+      const drawer = document.getElementById("detail-drawer");
+      if (drawer && !drawer.classList.contains("hidden")) {
+        drawer.classList.add("hidden");
+        return "handled";
+      }
+      if (state.tab !== "feed") {
+        switchTab("feed");
+        return "handled";
+      }
+      return "at_home";
+    };
 
     function fmtLastSeen(iso) {
       if (!iso) return "never synced";
@@ -554,6 +622,22 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
         document.getElementById("cnt-prop").textContent = (data.proposals || []).length;
         document.getElementById("cnt-port").textContent = (data.portfolio_items || []).length;
         document.getElementById("cnt-rej").textContent = (data.rejected_jobs || []).length;
+
+        // Notify native Android bridge of strictly APPROVED jobs only (never rejected_jobs)
+        try {
+          if (window.AndroidBridge && typeof window.AndroidBridge.onApprovedJobsLoaded === "function") {
+            const approvedOnly = jobs
+              .filter(j => j.status === "new")
+              .map(j => ({
+                job_id: j.job_id,
+                title: j.title || "Upwork Job",
+                budget: j.budget || "",
+                niche: j.niche || "",
+              }));
+            window.AndroidBridge.onApprovedJobsLoaded(JSON.stringify(approvedOnly));
+          }
+        } catch (_e) {}
+
         renderList();
       } catch (e) {
         if (!state.token) showPairScreen();
@@ -570,6 +654,7 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
           state.tab === "feed" ? j.status === "new" : (j.status === "applied" || j.status === "saved")
         );
         if (q) items = items.filter(j => (j.title + " " + j.country + " " + j.niche + " " + j.budget).toLowerCase().includes(q));
+        items.sort((a, b) => parseJobEpoch(b) - parseJobEpoch(a));
         if (!items.length) {
           box.innerHTML = '<div class="card meta" style="text-align:center;padding:28px;">No jobs in this view yet. Tap <strong>Scan PC</strong> or wait for your PC\\'s next auto-scan.</div>';
           return;
@@ -577,9 +662,10 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
         box.innerHTML = items.map(j => {
           const warns = Array.isArray(j.warnings) ? j.warnings.length : 0;
           const atts = Array.isArray(j.attachments) ? j.attachments.length : 0;
+          const propText = j.proposals_count ? ' \\u00b7 Proposals: ' + j.proposals_count : '';
           return '<article class="card" onclick="openJob(\\'' + esc(j.job_id) + '\\')">' +
             '<div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;">' +
-              '<span class="pill pill-blue">' + esc(j.posted_at || "Recent") + '</span>' +
+              '<span class="pill pill-blue">' + esc('Posted ' + fmtPosted(j.posted_at) + propText) + '</span>' +
               '<div style="display:flex;gap:5px;">' +
                 (atts ? '<span class="pill">' + atts + ' file' + (atts > 1 ? 's' : '') + '</span>' : '') +
                 (warns ? '<span class="pill pill-warn">' + warns + ' warning' + (warns > 1 ? 's' : '') + '</span>' : '') +
@@ -636,9 +722,10 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
               (it.is_ai_video ? '<span class="pill pill-danger">AI ONLY</span>' : '<span class="meta">' + esc(it.item_type) + '</span>') +
             '</div>' +
             '<div class="card-title">' + esc(it.title) + '</div>' +
-            '<div class="card-foot">' +
-              '<span class="meta" style="word-break:break-all;flex:1;">' + esc(it.url) + '</span>' +
+            '<div class="port-link-text">' + esc(it.url) + '</div>' +
+            '<div class="port-actions">' +
               '<a class="btn btn-outline btn-sm" style="text-decoration:none;" href="' + esc(it.url) + '" target="_blank" rel="noopener">Open</a>' +
+              '<button class="btn btn-primary btn-sm" data-copy-url="' + esc(it.url) + '" onclick="copyPortfolioLink(this)">Copy</button>' +
             '</div>' +
           '</article>'
         ).join("");
@@ -712,7 +799,8 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
       let html = '<div class="card">' +
         '<div class="card-title" style="font-size:17px;">' + esc(job.title) + '</div>' +
         '<div class="chips">' +
-          '<span class="pill pill-blue">' + esc(job.posted_at || "") + '</span>' +
+          '<span class="pill pill-blue">' + esc('Posted ' + fmtPosted(job.posted_at)) + '</span>' +
+          '<span class="pill pill-blue">' + esc('Proposals: ' + (job.proposals_count || "N/A")) + '</span>' +
           '<span class="pill">' + esc(job.budget || "Budget N/A") + '</span>' +
           '<span class="pill">' + esc(job.country || "Unknown") + '</span>' +
           (job.connects != null ? '<span class="pill">' + job.connects + ' Connects</span>' : '') +
@@ -753,6 +841,11 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
         '<textarea id="m-cover-letter" class="input">' + esc(job.cover_letter || "") + '</textarea>' +
       '</div>';
 
+      html += '<div class="card">' +
+        '<div style="font-weight:700;margin-bottom:8px;">Original Job Post</div>' +
+        '<div class="orig-desc">' + esc(job.description || "Original job description not synced yet. Run Sync on your PC to populate.") + '</div>' +
+      '</div>';
+
       if (screens.length) {
         html += '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><strong>Screening Answers</strong>' +
           '<button class="btn btn-outline btn-sm" onclick="copyText(state.selectedJob.screening_answers.join(\\'\\\\n\\\\n\\'), \\'Answers copied!\\')">Copy All</button></div>' +
@@ -765,13 +858,51 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
     };
 
     window.copyText = async function(text, msg) {
+      const val = String(text || "");
+      let ok = false;
       try {
-        await navigator.clipboard.writeText(text);
-        showToast(msg || "Copied!");
-      } catch (e) {
-        const ta = document.createElement("textarea");
-        ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove();
-        showToast(msg || "Copied!");
+        if (window.AndroidBridge && typeof window.AndroidBridge.copyToClipboard === "function") {
+          window.AndroidBridge.copyToClipboard(val);
+          ok = true;
+        }
+      } catch (_e) {}
+      if (!ok) {
+        try {
+          if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+            await navigator.clipboard.writeText(val);
+            ok = true;
+          }
+        } catch (_e) {}
+      }
+      if (!ok) {
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = val;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.focus();
+          ta.select();
+          ok = document.execCommand("copy");
+          ta.remove();
+        } catch (_e) {}
+      }
+      showToast(ok ? (msg || "Copied!") : "Could not copy text.");
+      return ok;
+    };
+
+    window.copyPortfolioLink = async function(btn, directUrl) {
+      const url = directUrl || (btn && btn.getAttribute("data-copy-url")) || "";
+      if (!url) return;
+      const ok = await window.copyText(url, "Link copied!");
+      if (btn && ok) {
+        const orig = "Copy";
+        btn.textContent = "Copied";
+        btn.disabled = true;
+        setTimeout(() => {
+          btn.textContent = orig;
+          btn.disabled = false;
+        }, 1500);
       }
     };
 
@@ -838,10 +969,7 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
       }
     }, 1000);
     document.querySelectorAll(".tab-btn").forEach(b => b.addEventListener("click", () => {
-      state.tab = b.dataset.tab;
-      document.querySelectorAll(".tab-btn").forEach(x => x.classList.toggle("active", x.dataset.tab === state.tab));
-      document.getElementById("rejected-stage-bar").classList.toggle("hidden", state.tab !== "rejected");
-      renderList();
+      switchTab(b.dataset.tab);
     }));
     document.querySelectorAll(".stage-chip").forEach(c => c.addEventListener("click", () => {
       state.rejectStageFilter = c.dataset.stage || "all";
