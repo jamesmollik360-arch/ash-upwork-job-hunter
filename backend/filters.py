@@ -160,7 +160,129 @@ def _fmt_12h_bd(dt_utc: datetime) -> str:
     bd = dt_utc.astimezone(BD_TZ)
     hour12 = bd.hour % 12 or 12
     ampm = "AM" if bd.hour < 12 else "PM"
-    return f"{hour12}:{bd.minute:02d} {ampm} (BD)"
+    return f"{bd.strftime('%b')} {bd.day}, {hour12}:{bd.minute:02d} {ampm} (BD)"
+
+
+def is_description_truncated(text: Any) -> bool:
+    """Return True if an Upwork job description looks empty or truncated from a search preview."""
+    s = str(text or "").strip()
+    if not s:
+        return True
+    low = s.lower()
+    if low.endswith(("...", "…", "...more", "…more", "[more]", "(more)", "... more", "… more")):
+        return True
+    return False
+
+
+HIGHLIGHTED_CATEGORIES = ("Documentary", "SaaS Video")
+
+_DOC_CATEGORY_RE = re.compile(
+    r"\b("
+    r"documentary|documentaries|documantary|documantery|documentry|mini[\s-]?doc|docu[\s-]?series|"
+    r"docu[\s-]?style|investigative|geopolitics|geopolitical|true[\s-]?crime|video[\s-]?essay|"
+    r"history\s+(?:video|channel|youtube|doc)|historical\s+(?:video|doc|story|channel)|"
+    r"storytelling\s+doc|archival\s+(?:footage|video|edit)|vox[\s-]?style|magnates[\s-]?media|"
+    r"fern[\s-]?style|lemmino|biography\s+(?:video|channel)|wildlife\s+doc|sports\s+doc|"
+    r"football\s+doc|faceless\s+(?:history|geography|science|crime|war|business)\s+(?:youtube|video|channel|doc)"
+    r")\b",
+    re.I,
+)
+
+_SAAS_CATEGORY_RE = re.compile(
+    r"\b("
+    r"saas(?:\s+video|\s+promo|\s+explainer|\s+demo|\s+product|\s+launch|\s+ad|\s+commercial)?|"
+    r"app\s+(?:promo|promotional|launch|demo|explainer|walkthrough|showcase|trailer|teaser)|"
+    r"mobile\s+app\s+(?:video|promo|demo|explainer|launch|ad)|"
+    r"web\s+app\s+(?:video|promo|demo|explainer|launch|ad)|"
+    r"website\s+(?:promo|promotional|launch|demo|explainer|walkthrough|showcase|trailer|video)|"
+    r"web\s+(?:promo|launch\s+video|product\s+demo)|"
+    r"software\s+(?:promo|demo|explainer|walkthrough|launch|tutorial|showcase|video)|"
+    r"product\s+(?:demo|walkthrough|launch\s+video|explainer)|"
+    r"ui[\s/]?ux\s+(?:demo|promo|animation|video|motion)|"
+    r"dashboard\s+(?:demo|video|walkthrough)|"
+    r"b2b\s+(?:software|saas)|startup\s+(?:promo|launch|explainer)\s+video|"
+    r"screen\s+recording\s+(?:promo|demo|explainer)"
+    r")\b",
+    re.I,
+)
+
+_DOC_SEARCH_ALIASES = {
+    "documentary", "documentaries", "documantary", "documantery",
+    "documentry", "documntary", "doc", "docs", "docu", "mini doc",
+    "minidoc", "mini-doc", "docuseries", "video essay",
+}
+
+_SAAS_SEARCH_ALIASES = {
+    "saas", "sass", "saas video", "saas promo", "saas explainer",
+    "app promo", "website promo", "web promo", "software promo",
+    "product demo", "software demo", "app launch", "app demo",
+    "saas demo", "web app promo",
+}
+
+
+def normalize_category_label(raw: Any) -> str:
+    """Normalize category strings strictly to 'Documentary', 'SaaS Video', or ''."""
+    s = str(raw or "").strip().lower()
+    if not s:
+        return ""
+    if s in ("documentary", "doc", "docu", "documantary", "documantery", "documentry") or "document" in s:
+        return "Documentary"
+    if s in ("saas video", "saas", "sass", "app promo", "website promo", "software promo", "product demo") or "saas" in s:
+        return "SaaS Video"
+    return ""
+
+
+def classify_job_category(job: dict[str, Any]) -> str:
+    """
+    Deterministic keyword classifier for highlighted categories.
+    Always checks job title FIRST (highest signal — never trusts stale/misaligned niche labels
+    over an explicit title match), then skills + description.
+    Returns 'Documentary', 'SaaS Video', or '' (never forces unrelated jobs).
+    """
+    title = str(job.get("title") or "")
+    desc = str(job.get("description") or "")
+    skills_raw = job.get("skills") or job.get("skills_json") or []
+    if isinstance(skills_raw, str):
+        skills_text = skills_raw
+    else:
+        skills_text = " ".join(str(x) for x in skills_raw)
+
+    # 1. Explicit title match always wins
+    title_doc = bool(_DOC_CATEGORY_RE.search(title))
+    title_saas = bool(_SAAS_CATEGORY_RE.search(title))
+    if title_saas and not title_doc:
+        return "SaaS Video"
+    if title_doc and not title_saas:
+        return "Documentary"
+    if title_saas and title_doc:
+        return "SaaS Video" if title.lower().find("saas") != -1 or title.lower().find("promo") != -1 else "Documentary"
+
+    # 2. Check description + skills (ignore old generic niche field which can be stale/mismatched)
+    body = f"{desc} {skills_text}"
+    doc_hits = len(_DOC_CATEGORY_RE.findall(body))
+    saas_hits = len(_SAAS_CATEGORY_RE.findall(body))
+    # Avoid mislabeling wedding films that merely mention "documentary-style wedding filmmaking"
+    is_wedding_title = bool(re.search(r"\bwedding\b", title, re.I))
+    if saas_hits > 0 and saas_hits > doc_hits:
+        return "SaaS Video"
+    if doc_hits > 0 and doc_hits > saas_hits and not is_wedding_title:
+        return "Documentary"
+    if saas_hits > 0:
+        return "SaaS Video"
+    return ""
+
+
+def match_search_category_aliases(query: str) -> set[str]:
+    """Return highlighted category labels matching a user's search query (with typo/alias tolerance)."""
+    q = re.sub(r"\s+", " ", str(query or "").strip().lower())
+    if not q:
+        return set()
+    matched: set[str] = set()
+    if q in _DOC_SEARCH_ALIASES or re.search(r"\bdocum[ae]nt[ae]?ry\b|\bdocu\b", q):
+        matched.add("Documentary")
+    if q in _SAAS_SEARCH_ALIASES or re.search(r"\bsa+s\b|\bapp\s+promo\b|\bwebsite\s+promo\b|\bproduct\s+demo\b", q):
+        matched.add("SaaS Video")
+    return matched
 
 
 def parse_utc_datetime(raw_dt: Any) -> Optional[datetime]:

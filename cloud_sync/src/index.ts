@@ -36,18 +36,25 @@ const SCANNER_CONTROL_ACTIONS = new Set([
 ]);
 const PC_ONLINE_WINDOW_MS = 7 * 60 * 1000; // 7 minutes (matches 5-min throttled heartbeat)
 
-let cachedHasV190JobCols: boolean | null = null;
+let cachedJobSchemaFlags: { hasV190: boolean; hasCategory: boolean } | null = null;
 
-async function hasV190JobColumns(env: Env): Promise<boolean> {
-  if (cachedHasV190JobCols === true) return true;
+async function getJobSchemaFlags(env: Env): Promise<{ hasV190: boolean; hasCategory: boolean }> {
+  if (cachedJobSchemaFlags && cachedJobSchemaFlags.hasV190 && cachedJobSchemaFlags.hasCategory) {
+    return cachedJobSchemaFlags;
+  }
   try {
     const info = await env.DB.prepare("PRAGMA table_info(jobs)").all<{ name: string }>();
     const names = new Set((info.results || []).map((r) => String(r.name || "").toLowerCase()));
-    const ok = names.has("proposals_count") && names.has("description");
-    if (ok) cachedHasV190JobCols = true;
-    return ok;
+    const flags = {
+      hasV190: names.has("proposals_count") && names.has("description"),
+      hasCategory: names.has("category"),
+    };
+    if (flags.hasV190 && flags.hasCategory) {
+      cachedJobSchemaFlags = flags;
+    }
+    return flags;
   } catch {
-    return false;
+    return { hasV190: false, hasCategory: false };
   }
 }
 
@@ -196,7 +203,7 @@ export default {
         return jsonResponse({
           ok: true,
           service: "Ash Upwork Job Hunter Cloud Sync",
-          version: "1.9.0",
+          version: "1.10.0",
           time_utc: new Date().toISOString(),
         });
       }
@@ -359,7 +366,7 @@ export default {
 
         // Delta jobs with no-op WHERE guard (identical content never triggers a D1 write)
         const jobs = Array.isArray(body.jobs) ? (body.jobs as Record<string, unknown>[]) : [];
-        const hasV190Cols = jobs.length > 0 ? await hasV190JobColumns(env) : false;
+        const schemaFlags = jobs.length > 0 ? await getJobSchemaFlags(env) : { hasV190: false, hasCategory: false };
         const rescuedIdsToClean = new Set<string>();
         for (const j of jobs.slice(0, 200)) {
           const jobId = String(j.job_id || "").trim();
@@ -381,9 +388,82 @@ export default {
           const postedAt = String(j.posted_at || "");
           const proposalsCount = String(j.proposals_count || "");
           const description = String(j.description || "");
+          const category = String(j.category || "");
           const updatedAt = String(j.updated_at || nowIso);
 
-          if (hasV190Cols) {
+          if (schemaFlags.hasV190 && schemaFlags.hasCategory) {
+            statements.push(
+              env.DB.prepare(
+                `INSERT INTO jobs (
+                  user_id, job_id, title, budget, niche, country, connects,
+                  warnings_json, bangla_summary, portfolio_note, cover_letter,
+                  screening_answers_json, attachments_json, apply_url, details_url,
+                  status, posted_at, proposals_count, description, category, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(user_id, job_id) DO UPDATE SET
+                  title=excluded.title,
+                  budget=excluded.budget,
+                  niche=excluded.niche,
+                  country=excluded.country,
+                  connects=excluded.connects,
+                  warnings_json=excluded.warnings_json,
+                  bangla_summary=excluded.bangla_summary,
+                  portfolio_note=excluded.portfolio_note,
+                  cover_letter=excluded.cover_letter,
+                  screening_answers_json=excluded.screening_answers_json,
+                  attachments_json=excluded.attachments_json,
+                  apply_url=excluded.apply_url,
+                  details_url=excluded.details_url,
+                  status=excluded.status,
+                  posted_at=excluded.posted_at,
+                  proposals_count=excluded.proposals_count,
+                  description=excluded.description,
+                  category=excluded.category,
+                  updated_at=excluded.updated_at
+                WHERE
+                  jobs.title != excluded.title OR
+                  jobs.budget != excluded.budget OR
+                  jobs.niche != excluded.niche OR
+                  jobs.country != excluded.country OR
+                  COALESCE(jobs.connects, -1) != COALESCE(excluded.connects, -1) OR
+                  jobs.warnings_json != excluded.warnings_json OR
+                  jobs.bangla_summary != excluded.bangla_summary OR
+                  jobs.portfolio_note != excluded.portfolio_note OR
+                  jobs.cover_letter != excluded.cover_letter OR
+                  jobs.screening_answers_json != excluded.screening_answers_json OR
+                  jobs.attachments_json != excluded.attachments_json OR
+                  jobs.apply_url != excluded.apply_url OR
+                  jobs.details_url != excluded.details_url OR
+                  jobs.status != excluded.status OR
+                  jobs.posted_at != excluded.posted_at OR
+                  COALESCE(jobs.proposals_count, '') != excluded.proposals_count OR
+                  COALESCE(jobs.description, '') != excluded.description OR
+                  COALESCE(jobs.category, '') != excluded.category`
+              ).bind(
+                user.user_id,
+                jobId,
+                title,
+                budget,
+                niche,
+                country,
+                connects,
+                warningsJson,
+                banglaSummary,
+                portfolioNote,
+                coverLetter,
+                screeningJson,
+                attachmentsJson,
+                applyUrl,
+                detailsUrl,
+                status,
+                postedAt,
+                proposalsCount,
+                description,
+                category,
+                updatedAt
+              )
+            );
+          } else if (schemaFlags.hasV190) {
             statements.push(
               env.DB.prepare(
                 `INSERT INTO jobs (
@@ -909,6 +989,7 @@ export default {
           posted_at: String(r.posted_at || ""),
           proposals_count: String(r.proposals_count || ""),
           description: String(r.description || ""),
+          category: String(r.category || ""),
           updated_at: String(r.updated_at || ""),
         }));
 

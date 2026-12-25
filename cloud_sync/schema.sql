@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     posted_at TEXT DEFAULT '',
     proposals_count TEXT DEFAULT '',
     description TEXT DEFAULT '',
+    category TEXT DEFAULT '',
     updated_at TEXT NOT NULL,
     PRIMARY KEY (user_id, job_id)
 );

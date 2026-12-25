@@ -23,17 +23,22 @@ from apscheduler.triggers.interval import IntervalTrigger
 from backend.config_manager import load_config, save_config
 from backend.database import (
     delete_rejected_job,
+    get_job_by_id,
     get_rejected_job_by_id,
     get_usage_summary,
     is_job_seen,
     save_passing_job,
     save_rejected_job,
+    update_job_description,
 )
 from backend.filters import (
     BD_TZ,
     build_apply_url,
     build_details_url,
+    classify_job_category,
     exact_job_id,
+    is_description_truncated,
+    normalize_category_label,
     parse_utc_datetime,
     stage1_hard_reject,
     stage2_detect_warnings,
@@ -369,6 +374,12 @@ class ScanOrchestrator:
                     detailed = await self.mcp.get_job_details(job_id)
                     if detailed:
                         job = merge_job_records(cand, detailed)
+                    # Retry once if description still looks truncated from a search preview
+                    if is_description_truncated(job.get("description") or ""):
+                        await asyncio.sleep(0.6)
+                        retry_det = await self.mcp.get_job_details(job_id)
+                        if retry_det:
+                            job = merge_job_records(job, retry_det)
                 except Exception as exc:
                     stats["errors"].append(f"Details fetch failed for {job_id}: {exc}")
 
@@ -461,6 +472,7 @@ class ScanOrchestrator:
             job["portfolio_note"] = analysis.portfolio_note
             job["cover_letter"] = analysis.cover_letter
             job["screening_answers"] = analysis.screening_answers
+            job["category"] = normalize_category_label(analysis.category) or classify_job_category(job)
             job["gemini_model"] = usage["model"]
             job["prompt_tokens"] = usage["prompt_tokens"]
             job["output_tokens"] = usage["output_tokens"]
@@ -510,10 +522,11 @@ class ScanOrchestrator:
         if rej:
             raw = rej.get("raw_payload")
             if isinstance(raw, dict) and raw:
-                if isinstance(raw.get("search"), dict) and isinstance(raw.get("details"), dict):
+                detail_raw = raw.get("get") if isinstance(raw.get("get"), dict) else raw.get("details")
+                if isinstance(raw.get("search"), dict) and isinstance(detail_raw, dict):
                     job = merge_job_records(
                         normalize_upwork_job(raw["search"], source="rescued"),
-                        normalize_upwork_job(raw["details"], source="rescued"),
+                        normalize_upwork_job(detail_raw, source="rescued"),
                     )
                 else:
                     job = normalize_upwork_job(raw, source="rescued")
@@ -526,9 +539,9 @@ class ScanOrchestrator:
             if not job.get("posted_time_bd"):
                 job["posted_time_bd"] = rej.get("posted_time_bd") or ""
 
-        # Fetch full details via Upwork MCP if description or client metadata is missing
+        # Fetch full details via Upwork MCP if description is missing/truncated or client metadata is missing
         needs_mcp_fetch = (
-            not str(job.get("description") or "").strip()
+            is_description_truncated(job.get("description") or "")
             or (
                 job.get("client_payment_verified") is None
                 and not str(job.get("client_total_spent_text") or "").strip()
@@ -586,6 +599,7 @@ class ScanOrchestrator:
         job["status"] = "new"
         job["source"] = "rescued"
         job["is_rescued"] = True
+        job["category"] = normalize_category_label(analysis.category) or classify_job_category(job)
 
         saved_job = save_passing_job(job)
         delete_rejected_job(clean_id)
@@ -621,3 +635,22 @@ class ScanOrchestrator:
             self.cloud_sync.trigger_push_async(full_snapshot=True)
 
         return saved_job
+
+    async def repair_truncated_job_description(self, job_id: str) -> dict[str, Any]:
+        """Re-fetch full untruncated description via Upwork MCP (`action='get'`) and update only this job."""
+        clean_id = exact_job_id(job_id)
+        existing = get_job_by_id(clean_id)
+        if not existing:
+            raise ValueError(f"Job ~02{clean_id} not found.")
+        old_desc = str(existing.get("description") or "").strip()
+        detailed = await self.mcp.get_job_details(clean_id)
+        if not detailed:
+            return {"updated": False, "job": existing, "message": "No detail payload returned from Upwork MCP."}
+        new_desc = str(detailed.get("description") or "").strip()
+        if new_desc and (len(new_desc) > len(old_desc) or (is_description_truncated(old_desc) and not is_description_truncated(new_desc))):
+            updated = update_job_description(clean_id, new_desc) or existing
+            if self.cloud_sync is not None:
+                self.cloud_sync.trigger_push_async(full_snapshot=False, include_portfolio=False)
+            self.broadcast("job_updated", {"job": updated, "usage": get_usage_summary()})
+            return {"updated": True, "old_len": len(old_desc), "new_len": len(new_desc), "job": updated}
+        return {"updated": False, "old_len": len(old_desc), "new_len": len(new_desc), "job": existing}

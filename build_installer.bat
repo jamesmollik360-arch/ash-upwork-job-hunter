@@ -68,7 +68,7 @@ echo.
 
 if exist "..\AppUpdateHelper\tools\publish_helper.py" (
     echo Generating AppUpdateHelper manifest.json snippet + SHA-256...
-    ".venv\Scripts\python.exe" "..\AppUpdateHelper\tools\publish_helper.py" "%OUT_EXE%" --id ash_upwork_job_hunter --name "Ash Upwork Job Hunter" --exe-name "AshUpworkJobHunter.exe" --inno-app-id "{B4E7F2A9-3C18-4D65-9E41-7A2F8B6C0D19}_is1" --version "%APP_VER%" --url "https://github.com/jamesmollik360-arch/ash-upwork-job-hunter/releases/download/v%APP_VER%/AshUpworkJobHunter_Setup_v%APP_VER%.exe" --changelog "v1.9.1: Updated Windows desktop app logo (app_icon.png, icon.png, multi-resolution icon.ico, taskbar, splash screen, system tray, and toast notifications) to match the new mobile companion logo."
+    ".venv\Scripts\python.exe" "..\AppUpdateHelper\tools\publish_helper.py" "%OUT_EXE%" --id ash_upwork_job_hunter --name "Ash Upwork Job Hunter" --exe-name "AshUpworkJobHunter.exe" --inno-app-id "{B4E7F2A9-3C18-4D65-9E41-7A2F8B6C0D19}_is1" --version "%APP_VER%" --url "https://github.com/jamesmollik360-arch/ash-upwork-job-hunter/releases/download/v%APP_VER%/AshUpworkJobHunter_Setup_v%APP_VER%.exe" --changelog "v1.10.0: Full untruncated job descriptions, Date+Time on every job card/header, highlighted Documentary & SaaS Video categories with filter pills & typo-tolerant search, and fixed Desktop & Mobile Settings UI layouts."
 )
 goto :eof
 

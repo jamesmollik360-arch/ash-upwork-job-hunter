@@ -20,7 +20,15 @@ import threading
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
-from backend.filters import build_apply_url, build_details_url, exact_job_id
+from backend.filters import (
+    build_apply_url,
+    build_details_url,
+    classify_job_category,
+    exact_job_id,
+    format_bd_time,
+    match_search_category_aliases,
+    normalize_category_label,
+)
 from backend.paths import get_db_path, get_training_file
 
 BD_TZ = timezone(timedelta(hours=6))
@@ -142,6 +150,7 @@ def init_db() -> int:
                     skills_json TEXT DEFAULT '[]',
                     attachments_json TEXT DEFAULT '[]',
                     niche TEXT DEFAULT '',
+                    category TEXT DEFAULT '',
                     screening_answers_json TEXT DEFAULT '[]',
                     status TEXT DEFAULT 'new',
                     source TEXT DEFAULT 'mcp',
@@ -364,6 +373,17 @@ def _migrate_jobs_columns(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE jobs ADD COLUMN niche TEXT DEFAULT ''")
     if "is_rescued" not in cols:
         conn.execute("ALTER TABLE jobs ADD COLUMN is_rescued INTEGER NOT NULL DEFAULT 0")
+    if "category" not in cols:
+        conn.execute("ALTER TABLE jobs ADD COLUMN category TEXT DEFAULT ''")
+
+    # Lightweight one-time backfill for unlabeled existing jobs (Documentary / SaaS Video only)
+    unlabeled = conn.execute(
+        "SELECT job_id, title, description, niche, skills_json FROM jobs WHERE COALESCE(category, '') = ''"
+    ).fetchall()
+    for r in unlabeled:
+        cat = classify_job_category(dict(r))
+        if cat:
+            conn.execute("UPDATE jobs SET category = ? WHERE job_id = ?", (cat, r["job_id"]))
 
 
 def _seed_sent_job_ids(conn: sqlite3.Connection) -> int:
@@ -518,15 +538,20 @@ def save_passing_job(job_data: dict[str, Any]) -> dict[str, Any]:
                     client_review_count, client_open_jobs, client_payment_verified,
                     description, screening_questions_json, local_warnings_json,
                     ai_warnings_json, bangla_summary_json, portfolio_note,
-                    cover_letter, original_cover_letter, skills_json, attachments_json, niche,
+                    cover_letter, original_cover_letter, skills_json, attachments_json, niche, category,
                     screening_answers_json, status, source, is_rescued,
                     raw_payload_json, gemini_model, prompt_tokens, output_tokens,
                     cached_tokens, estimated_cost_usd, created_at, updated_at
                 ) VALUES (
                     ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
                 )
                 ON CONFLICT(job_id) DO UPDATE SET
+                    title = CASE WHEN excluded.title != '' THEN excluded.title ELSE jobs.title END,
+                    posted_at_utc = CASE WHEN excluded.posted_at_utc != '' THEN excluded.posted_at_utc ELSE jobs.posted_at_utc END,
+                    posted_time_bd = CASE WHEN excluded.posted_time_bd != '' THEN excluded.posted_time_bd ELSE jobs.posted_time_bd END,
+                    proposals = CASE WHEN excluded.proposals != '' THEN excluded.proposals ELSE jobs.proposals END,
+                    description = CASE WHEN LENGTH(excluded.description) >= LENGTH(jobs.description) THEN excluded.description ELSE jobs.description END,
                     local_warnings_json=excluded.local_warnings_json,
                     ai_warnings_json=excluded.ai_warnings_json,
                     bangla_summary_json=excluded.bangla_summary_json,
@@ -536,6 +561,7 @@ def save_passing_job(job_data: dict[str, Any]) -> dict[str, Any]:
                     skills_json=excluded.skills_json,
                     attachments_json=excluded.attachments_json,
                     niche=excluded.niche,
+                    category = CASE WHEN excluded.category != '' THEN excluded.category ELSE jobs.category END,
                     screening_answers_json=excluded.screening_answers_json,
                     status=excluded.status,
                     source=excluded.source,
@@ -585,6 +611,7 @@ def save_passing_job(job_data: dict[str, Any]) -> dict[str, Any]:
                     json.dumps(skills, ensure_ascii=False),
                     json.dumps(attachments, ensure_ascii=False),
                     job_data.get("niche", ""),
+                    normalize_category_label(job_data.get("category", "")) or classify_job_category(job_data),
                     json.dumps(job_data.get("screening_answers", []), ensure_ascii=False),
                     job_data.get("status", "new"),
                     job_data.get("source", "mcp"),
@@ -734,6 +761,12 @@ def _row_to_job(row: sqlite3.Row) -> dict[str, Any]:
     pv = d.get("client_payment_verified")
     d["client_payment_verified"] = None if pv is None else bool(pv)
     d["is_rescued"] = bool(d.get("is_rescued"))
+    d["category"] = normalize_category_label(d.get("category") or "")
+    # Always display full Date + Time (BD) from canonical ISO timestamp
+    iso_src = d.get("posted_at_utc") or d.get("created_at") or ""
+    if iso_src and "T" in str(iso_src):
+        _, bd_full = format_bd_time(iso_src)
+        d["posted_time_bd"] = bd_full
     return d
 
 
@@ -748,7 +781,12 @@ def get_job_by_id(job_id: str) -> Optional[dict[str, Any]]:
             conn.close()
 
 
-def list_jobs(status_filter: Optional[str] = None, search: str = "", limit: int = 200) -> list[dict[str, Any]]:
+def list_jobs(
+    status_filter: Optional[str] = None,
+    search: str = "",
+    category: str = "",
+    limit: int = 200,
+) -> list[dict[str, Any]]:
     with _DB_LOCK:
         conn = _connect()
         try:
@@ -762,18 +800,85 @@ def list_jobs(status_filter: Optional[str] = None, search: str = "", limit: int 
                 where.append("status = ?")
                 params.append(status_filter)
 
+            cat_norm = normalize_category_label(category)
+            if cat_norm:
+                where.append("category = ?")
+                params.append(cat_norm)
+
             if search.strip():
                 q = f"%{search.strip()}%"
-                where.append("(title LIKE ? OR country LIKE ? OR description LIKE ? OR cover_letter LIKE ? OR skills_json LIKE ?)")
-                params.extend([q, q, q, q, q])
+                search_parts = [
+                    "title LIKE ?",
+                    "country LIKE ?",
+                    "description LIKE ?",
+                    "cover_letter LIKE ?",
+                    "skills_json LIKE ?",
+                    "category LIKE ?",
+                ]
+                params.extend([q, q, q, q, q, q])
+                alias_cats = sorted(match_search_category_aliases(search))
+                if alias_cats:
+                    placeholders = ", ".join("?" for _ in alias_cats)
+                    search_parts.append(f"category IN ({placeholders})")
+                    params.extend(alias_cats)
+                where.append(f"({' OR '.join(search_parts)})")
 
             clause = f"WHERE {' AND '.join(where)}" if where else ""
             params.append(limit)
             rows = conn.execute(
-                f"SELECT * FROM jobs {clause} ORDER BY created_at DESC LIMIT ?",
+                f"SELECT * FROM jobs {clause} "
+                f"ORDER BY CASE WHEN posted_at_utc LIKE '____-__-__T%' THEN posted_at_utc ELSE created_at END DESC, "
+                f"created_at DESC LIMIT ?",
                 params,
             ).fetchall()
             return [_row_to_job(r) for r in rows]
+        finally:
+            conn.close()
+
+
+def get_job_category_counts(status_filter: Optional[str] = None) -> dict[str, int]:
+    """Return exact counts for All / Documentary / SaaS Video within the requested tab."""
+    with _DB_LOCK:
+        conn = _connect()
+        try:
+            where = ""
+            params: list[Any] = []
+            if status_filter == "feed":
+                where = "WHERE status = 'new'"
+            elif status_filter == "saved_applied":
+                where = "WHERE status IN ('applied', 'saved')"
+            elif status_filter and status_filter != "all":
+                where = "WHERE status = ?"
+                params.append(status_filter)
+            rows = conn.execute(
+                f"SELECT COALESCE(category, '') AS cat, COUNT(*) AS cnt FROM jobs {where} GROUP BY COALESCE(category, '')",
+                params,
+            ).fetchall()
+            counts = {"all": 0, "Documentary": 0, "SaaS Video": 0}
+            for r in rows:
+                c_val = int(r["cnt"] or 0)
+                counts["all"] += c_val
+                norm = normalize_category_label(r["cat"])
+                if norm in counts:
+                    counts[norm] += c_val
+            return counts
+        finally:
+            conn.close()
+
+
+def update_job_description(job_id: str, description: str) -> Optional[dict[str, Any]]:
+    """Safely replace a truncated job description with the full untruncated text."""
+    norm = normalize_id_for_lookup(job_id)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with _DB_LOCK:
+        conn = _connect()
+        try:
+            conn.execute(
+                "UPDATE jobs SET description = ?, updated_at = ? WHERE job_id = ?",
+                (str(description or ""), now_iso, norm),
+            )
+            conn.commit()
+            return get_job_by_id(norm)
         finally:
             conn.close()
 
@@ -888,6 +993,11 @@ def list_rejected_jobs(stage: str = "all", search: str = "", limit: int = 300) -
                     item["details_url"] = build_details_url(clean_id)
                 else:
                     item["apply_url"] = item.get("details_url") or ""
+                raw_pbd = str(item.get("posted_time_bd") or "").strip()
+                # Upgrade time-only legacy strings to full Date + Time (BD)
+                if item.get("rejected_at") and (not raw_pbd or "," not in raw_pbd):
+                    _, bd_full = format_bd_time(item["rejected_at"])
+                    item["posted_time_bd"] = bd_full
                 out.append(item)
             return out
         finally:

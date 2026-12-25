@@ -3,13 +3,17 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@color/surface_dark">
+    android:background="@color/surface_dark"
+    android:fillViewport="true">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="22dp">
+        android:paddingStart="20dp"
+        android:paddingTop="20dp"
+        android:paddingEnd="20dp"
+        android:paddingBottom="36dp">
 
         <TextView
             android:layout_width="wrap_content"
@@ -24,7 +28,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:text="Ash Upwork Job Hunter · v1.9.0 · BY JAMIL MOLLICK"
+            android:text="Ash Upwork Job Hunter · v1.10.0 · BY JAMIL MOLLICK"
             android:textColor="@color/upwork_green"
             android:textSize="12sp" />
 
@@ -84,7 +88,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:hint="ntfy.sh Topic (Optional Background Push Alerts)"
+            android:hint="ntfy.sh Topic (Optional)"
             android:textColorHint="@color/text_muted"
             app:boxStrokeColor="@color/upwork_green"
             app:hintTextColor="@color/upwork_green">
@@ -115,28 +119,36 @@
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSheetSaveNtfy"
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="wrap_content"
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:maxLines="2"
+                android:minHeight="46dp"
                 android:text="Save ntfy Topic"
                 android:textAllCaps="false"
                 android:textColor="@color/text_white"
                 android:textSize="13sp"
                 app:backgroundTint="@color/upwork_green"
-                app:cornerRadius="22dp" />
+                app:cornerRadius="23dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSheetOpenNtfy"
                 style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
                 android:layout_weight="1"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:maxLines="2"
+                android:minHeight="46dp"
                 android:text="Open ntfy Topic"
                 android:textAllCaps="false"
                 android:textColor="@color/text_white"
                 android:textSize="13sp"
-                app:cornerRadius="22dp"
+                app:cornerRadius="23dp"
                 app:strokeColor="@color/surface_border" />
         </LinearLayout>
 

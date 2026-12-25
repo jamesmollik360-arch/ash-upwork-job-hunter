@@ -443,7 +443,7 @@
               <span>·</span>
               <span>Model: <strong id="stat-active-model" class="mono">--</strong></span>
               <span>·</span>
-              <span id="stat-app-version" class="ver-link clickable" title="Click to check for updates">v1.9.1</span>
+              <span id="stat-app-version" class="ver-link clickable" title="Click to check for updates">v1.10.0</span>
             </div>
             <button class="link-btn" id="btn-strip-demo">Run Demo Batch</button>
           </div>
@@ -452,6 +452,13 @@
           <div class="feed-subbar">
             <h2 id="queue-title">Jobs you might like</h2>
             <span class="meta-text" id="queue-count-label">0 jobs</span>
+          </div>
+
+          <!-- Highlighted Category Filter Pills -->
+          <div class="category-filter-bar" id="desktop-category-bar">
+            <button type="button" class="cat-filter-pill active" data-category="">All <span class="cat-pill-cnt" id="cat-cnt-all">0</span></button>
+            <button type="button" class="cat-filter-pill cat-pill-doc" data-category="Documentary">Documentary <span class="cat-pill-cnt" id="cat-cnt-doc">0</span></button>
+            <button type="button" class="cat-filter-pill cat-pill-saas" data-category="SaaS Video">SaaS Video <span class="cat-pill-cnt" id="cat-cnt-saas">0</span></button>
           </div>
 
           <!-- Upwork-Style Job Feed List -->
@@ -621,12 +628,18 @@
                 <div id="detail-screening-list" class="screening-list"></div>
               </div>
 
-              <!-- Original Job Description -->
-              <details class="panel-card">
-                <summary class="panel-title clickable">Original Upwork Job Description &amp; Token Cost</summary>
+              <!-- Original Job Description (always expanded & untruncated) -->
+              <div class="panel-card" id="detail-description-card">
+                <div class="panel-header-row">
+                  <div class="panel-title">Original Upwork Job Description</div>
+                  <button type="button" class="btn btn-outline btn-xs hidden" id="btn-refresh-full-desc">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+                    Fetch Full Post
+                  </button>
+                </div>
                 <pre id="detail-description" class="job-desc-pre"></pre>
                 <div id="detail-cost-meta" class="meta-text mt-8"></div>
-              </details>
+              </div>
             </div>
 
             <!-- Multi-Turn AI Chat Pane for Selected Job -->
@@ -1272,7 +1285,7 @@
             <hr class="divider" />
 
             <p class="meta-text mb-12">
-              Installed version: <strong id="settings-app-version" class="mono">v1.9.1</strong> · Ash Upwork Job Hunter by Jamil Mollick.
+              Installed version: <strong id="settings-app-version" class="mono">v1.10.0</strong> · Ash Upwork Job Hunter by Jamil Mollick.
             </p>
             <div class="btn-row">
               <button class="btn btn-primary btn-sm" id="btn-check-updates">Check for Updates</button>

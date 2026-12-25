@@ -84,15 +84,16 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
       position: sticky; top: 0; z-index: 40;
       background: var(--bg-card);
       border-bottom: 1px solid var(--border);
-      padding: 10px 14px;
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 10px 60px 10px 12px;
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
     }
-    .brand-wrap { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .brand-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
     .brand-logo { width: 28px; height: 28px; border-radius: 7px; flex-shrink: 0; display: block; }
-    .brand { display: flex; flex-direction: column; line-height: 1.15; }
-    .brand-title { font-weight: 700; font-size: 15px; letter-spacing: -0.02em; }
-    .brand-sub { font-size: 9.5px; font-weight: 700; letter-spacing: 0.09em; color: var(--green); text-transform: uppercase; }
-    .top-actions { display: flex; align-items: center; gap: 6px; padding-right: 52px; }
+    .brand { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
+    .brand-title { font-weight: 700; font-size: 14px; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .brand-sub { font-size: 9px; font-weight: 700; letter-spacing: 0.08em; color: var(--green); text-transform: uppercase; white-space: nowrap; }
+    .top-actions { display: flex; align-items: center; gap: 5px; padding-right: 0; flex-shrink: 0; }
+    .top-actions .btn-sm { padding: 5px 9px; font-size: 11.5px; }
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 5px;
       border-radius: 999px; border: 1.5px solid transparent;
@@ -222,6 +223,12 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
     .pill-green { background: var(--bg-green-soft); color: var(--green-text); border-color: transparent; }
     .pill-hired { background: var(--green); color: #fff; border-color: var(--green); }
     .pill-danger { background: var(--danger-bg); color: var(--danger-text); border-color: var(--danger-border); }
+    .pill-cat-doc { background: #ede9fe; color: #5b21b6; border-color: #c4b5fd; font-weight: 700; }
+    .pill-cat-saas { background: #e0f2fe; color: #0369a1; border-color: #7dd3fc; font-weight: 700; }
+    html[data-theme="dark"] .pill-cat-doc { background: rgba(139, 92, 246, 0.24); color: #ddd6fe; border-color: rgba(167, 139, 250, 0.55); }
+    html[data-theme="dark"] .pill-cat-saas { background: rgba(14, 165, 233, 0.22); color: #bae6fd; border-color: rgba(56, 189, 248, 0.55); }
+    .stage-chip.cat-doc.active { background: #6d28d9; border-color: #6d28d9; color: #fff; }
+    .stage-chip.cat-saas.active { background: #0284c7; border-color: #0284c7; color: #fff; }
     .card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
     .drawer {
       position: fixed; inset: 0; z-index: 90;
@@ -244,7 +251,9 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
       font-family: "Noto Sans Bengali", var(--font); font-variant-numeric: tabular-nums;
     }
     .orig-desc {
-      white-space: pre-wrap; word-break: break-word; font-size: 13.5px; line-height: 1.62;
+      white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere;
+      max-height: none; overflow: visible;
+      font-size: 13.5px; line-height: 1.62;
       color: var(--text-primary); font-variant-numeric: tabular-nums;
     }
     .port-link-text { font-size: 12px; color: var(--text-secondary); word-break: break-all; margin-top: 4px; }
@@ -327,7 +336,13 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
     </div>
 
     <div class="search-bar">
-      <input id="search-input" class="input" placeholder="Search jobs, niche, country, reason..." />
+      <input id="search-input" class="input" placeholder="Search jobs, Documentary, SaaS, country..." />
+    </div>
+
+    <div id="category-filter-bar" class="stage-filter-bar">
+      <button class="stage-chip active" data-cat="">All (<span id="m-cat-all">0</span>)</button>
+      <button class="stage-chip cat-doc" data-cat="Documentary">Documentary (<span id="m-cat-doc">0</span>)</button>
+      <button class="stage-chip cat-saas" data-cat="SaaS Video">SaaS Video (<span id="m-cat-saas">0</span>)</button>
     </div>
 
     <div id="rejected-stage-bar" class="stage-filter-bar hidden">
@@ -356,6 +371,7 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
     const state = {
       token: "",
       tab: "feed",
+      categoryFilter: "",
       rejectStageFilter: "all",
       pcOnline: false,
       pcStatus: { online: false, scanner_paused: false, scan_in_progress: false, next_scan_at: "", today_api_cost: 0, last_pc_sync_at: "" },
@@ -434,19 +450,25 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
       const ms = Date.parse(s);
       if (!Number.isFinite(ms) || s.indexOf("T") === -1) return s;
       const d = new Date(ms);
-      const now = new Date();
-      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-      const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-      const diffDays = Math.round((todayStart - dayStart) / 86400000);
       let h = d.getHours();
       const m = String(d.getMinutes()).padStart(2, "0");
       const ampm = h >= 12 ? "PM" : "AM";
       h = h % 12 || 12;
-      const timeStr = h + ":" + m + " " + ampm;
-      if (diffDays === 0) return "Today, " + timeStr;
-      if (diffDays === 1) return "Yesterday, " + timeStr;
       const months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-      return months[d.getMonth()] + " " + d.getDate() + ", " + timeStr;
+      return months[d.getMonth()] + " " + d.getDate() + ", " + h + ":" + m + " " + ampm;
+    }
+
+    function matchCategoryAliases(query) {
+      const q = String(query || "").trim().toLowerCase().replace(/\\s+/g, " ");
+      const out = [];
+      if (!q) return out;
+      if (/^(doc|docs|docu|minidoc|mini[- ]?doc|docuseries|video essay)$/.test(q) || /docum[ae]nt[ae]?ry|docu/.test(q)) {
+        out.push("Documentary");
+      }
+      if (/^(saas|sass|saas video|saas promo|app promo|website promo|web promo|software promo|product demo|software demo|app launch)$/.test(q) || /\\bsa+s\\b|app promo|website promo|product demo/.test(q)) {
+        out.push("SaaS Video");
+      }
+      return out;
     }
 
     function parseJobEpoch(j) {
@@ -460,6 +482,7 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
     function switchTab(tabName) {
       state.tab = tabName || "feed";
       document.querySelectorAll(".tab-btn").forEach(x => x.classList.toggle("active", x.dataset.tab === state.tab));
+      document.getElementById("category-filter-bar").classList.toggle("hidden", state.tab !== "feed" && state.tab !== "saved");
       document.getElementById("rejected-stage-bar").classList.toggle("hidden", state.tab !== "rejected");
       renderList();
       window.scrollTo({ top: 0, behavior: "auto" });
@@ -650,23 +673,47 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
       const q = (document.getElementById("search-input").value || "").trim().toLowerCase();
 
       if (state.tab === "feed" || state.tab === "saved") {
-        let items = (state.dashboard.jobs || []).filter(j =>
+        const baseItems = (state.dashboard.jobs || []).filter(j =>
           state.tab === "feed" ? j.status === "new" : (j.status === "applied" || j.status === "saved")
         );
-        if (q) items = items.filter(j => (j.title + " " + j.country + " " + j.niche + " " + j.budget).toLowerCase().includes(q));
+        const catAll = baseItems.length;
+        const catDoc = baseItems.filter(j => j.category === "Documentary").length;
+        const catSaas = baseItems.filter(j => j.category === "SaaS Video").length;
+        const elAll = document.getElementById("m-cat-all");
+        const elDoc = document.getElementById("m-cat-doc");
+        const elSaas = document.getElementById("m-cat-saas");
+        if (elAll) elAll.textContent = catAll;
+        if (elDoc) elDoc.textContent = catDoc;
+        if (elSaas) elSaas.textContent = catSaas;
+
+        let items = baseItems;
+        if (state.categoryFilter) {
+          items = items.filter(j => j.category === state.categoryFilter);
+        }
+        if (q) {
+          const aliasCats = matchCategoryAliases(q);
+          items = items.filter(j => {
+            const hay = (j.title + " " + j.country + " " + j.niche + " " + j.budget + " " + (j.category || "") + " " + (j.description || "")).toLowerCase();
+            return hay.includes(q) || (j.category && aliasCats.includes(j.category));
+          });
+        }
         items.sort((a, b) => parseJobEpoch(b) - parseJobEpoch(a));
         if (!items.length) {
-          box.innerHTML = '<div class="card meta" style="text-align:center;padding:28px;">No jobs in this view yet. Tap <strong>Scan PC</strong> or wait for your PC\\'s next auto-scan.</div>';
+          box.innerHTML = '<div class="card meta" style="text-align:center;padding:28px;">No jobs match this filter. Try <strong>All</strong> or pull to refresh.</div>';
           return;
         }
         box.innerHTML = items.map(j => {
           const warns = Array.isArray(j.warnings) ? j.warnings.length : 0;
           const atts = Array.isArray(j.attachments) ? j.attachments.length : 0;
           const propText = j.proposals_count ? ' \\u00b7 Proposals: ' + j.proposals_count : '';
+          const catPill =
+            j.category === "Documentary" ? '<span class="pill pill-cat-doc">Documentary</span>' :
+            j.category === "SaaS Video" ? '<span class="pill pill-cat-saas">SaaS Video</span>' : '';
           return '<article class="card" onclick="openJob(\\'' + esc(j.job_id) + '\\')">' +
             '<div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;">' +
               '<span class="pill pill-blue">' + esc('Posted ' + fmtPosted(j.posted_at) + propText) + '</span>' +
-              '<div style="display:flex;gap:5px;">' +
+              '<div style="display:flex;gap:5px;flex-wrap:wrap;">' +
+                catPill +
                 (atts ? '<span class="pill">' + atts + ' file' + (atts > 1 ? 's' : '') + '</span>' : '') +
                 (warns ? '<span class="pill pill-warn">' + warns + ' warning' + (warns > 1 ? 's' : '') + '</span>' : '') +
                 (j.status === "applied" ? '<span class="pill pill-green">Applied</span>' : '') +
@@ -749,7 +796,7 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
         box.innerHTML = items.map(r => {
           const isAi = (r.reject_stage || "").toLowerCase().includes("3") || (r.reject_stage || "").toLowerCase().includes("ai");
           const pillCls = isAi ? "pill pill-danger" : "pill pill-warn";
-          const rejTime = (r.rejected_at || "").slice(0, 16).replace("T", " ");
+          const rejTime = fmtPosted(r.rejected_at);
           const metaParts = [
             r.budget || "Budget N/A",
             r.country || "Unknown",
@@ -796,9 +843,13 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
       const atts = Array.isArray(job.attachments) ? job.attachments : [];
       const screens = Array.isArray(job.screening_answers) ? job.screening_answers : [];
 
+      const catChip =
+        job.category === "Documentary" ? '<span class="pill pill-cat-doc">Documentary</span>' :
+        job.category === "SaaS Video" ? '<span class="pill pill-cat-saas">SaaS Video</span>' : '';
       let html = '<div class="card">' +
         '<div class="card-title" style="font-size:17px;">' + esc(job.title) + '</div>' +
         '<div class="chips">' +
+          catChip +
           '<span class="pill pill-blue">' + esc('Posted ' + fmtPosted(job.posted_at)) + '</span>' +
           '<span class="pill pill-blue">' + esc('Proposals: ' + (job.proposals_count || "N/A")) + '</span>' +
           '<span class="pill">' + esc(job.budget || "Budget N/A") + '</span>' +
@@ -971,9 +1022,14 @@ export const MOBILE_UI_HTML = `<!DOCTYPE html>
     document.querySelectorAll(".tab-btn").forEach(b => b.addEventListener("click", () => {
       switchTab(b.dataset.tab);
     }));
-    document.querySelectorAll(".stage-chip").forEach(c => c.addEventListener("click", () => {
+    document.querySelectorAll("#category-filter-bar .stage-chip").forEach(c => c.addEventListener("click", () => {
+      state.categoryFilter = c.dataset.cat || "";
+      document.querySelectorAll("#category-filter-bar .stage-chip").forEach(x => x.classList.toggle("active", (x.dataset.cat || "") === state.categoryFilter));
+      renderList();
+    }));
+    document.querySelectorAll("#rejected-stage-bar .stage-chip").forEach(c => c.addEventListener("click", () => {
       state.rejectStageFilter = c.dataset.stage || "all";
-      document.querySelectorAll(".stage-chip").forEach(x => x.classList.toggle("active", x.dataset.stage === state.rejectStageFilter));
+      document.querySelectorAll("#rejected-stage-bar .stage-chip").forEach(x => x.classList.toggle("active", x.dataset.stage === state.rejectStageFilter));
       renderList();
     }));
     document.getElementById("search-input").addEventListener("input", renderList);

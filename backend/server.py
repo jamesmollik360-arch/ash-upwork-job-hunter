@@ -49,6 +49,7 @@ from backend.database import (
     get_chat_counts_map,
     get_cover_letter_chat_message,
     get_job_by_id,
+    get_job_category_counts,
     get_portfolio_item,
     get_proposal,
     get_usage_summary,
@@ -590,12 +591,27 @@ async def sse_events(request: Request):
 async def api_list_jobs(
     tab: str = Query("feed", pattern="^(feed|saved_applied|all|new|saved|applied|dismissed)$"),
     q: str = Query(""),
+    category: str = Query(""),
 ):
-    jobs = list_jobs(status_filter=tab, search=q)
+    jobs = list_jobs(status_filter=tab, search=q, category=category)
     chat_counts = get_chat_counts_map()
     for j in jobs:
         j["chat_count"] = chat_counts.get(j["job_id"], 0)
-    return {"jobs": jobs, "usage": get_usage_summary()}
+    return {
+        "jobs": jobs,
+        "category_counts": get_job_category_counts(status_filter=tab),
+        "usage": get_usage_summary(),
+    }
+
+
+@app.post("/api/jobs/{job_id}/refresh-description")
+async def api_refresh_job_description(job_id: str):
+    try:
+        return await orchestrator.repair_truncated_job_description(job_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
 
 
 @app.get("/api/jobs/{job_id}")

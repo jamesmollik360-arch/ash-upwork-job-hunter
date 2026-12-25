@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 
 from backend.config_manager import load_config
 from backend.database import list_portfolio_items, record_api_usage
-from backend.filters import strip_em_dashes
+from backend.filters import normalize_category_label, strip_em_dashes
 from backend.paths import get_training_file
 from backend.training_engine import build_learned_context_for_job, is_ai_video_job, local_diff_summary
 
@@ -80,6 +80,15 @@ class GeminiJobAnalysis(BaseModel):
     screening_answers: list[str] = Field(
         default_factory=list,
         description="Numbered English answers ('1. ...', '2. ...') ONLY if screening questions exist; empty list otherwise.",
+    )
+    category: str = Field(
+        default="",
+        description=(
+            "Return 'Documentary' for documentary-style video editing (YouTube documentaries, mini-docs, "
+            "investigative/historical/geopolitics/true-crime/essay/storytelling docs, archival/map-driven edits), "
+            "'SaaS Video' for app promo, website promo, SaaS explainer, software/UI product demo, or web/mobile "
+            "app launch videos, or '' (empty string) if neither clearly applies."
+        ),
     )
 
 
@@ -182,6 +191,8 @@ STAGE 3 OUTPUT CONTRACT (STRICT)
    - Close with `Thanks,\\nNova`.
 7. SCREENING ANSWERS (`screening_answers`):
    If the job includes screening questions, provide concise, numbered English answers in Nova's exact human voice (zero em dashes). Otherwise return `[]`.
+8. HIGHLIGHTED CATEGORY (`category`):
+   Return `"Documentary"` for documentary-style editing (YouTube documentaries, mini-docs, investigative/historical/essay/true-crime/storytelling docs), `"SaaS Video"` for app promos, website promos, SaaS explainers, software/UI product demos, or web/mobile app launch videos, or `""` if neither fits (do NOT force unrelated jobs into either category).
 """
 
 
@@ -281,6 +292,7 @@ def _postprocess_analysis(analysis: GeminiJobAnalysis) -> GeminiJobAnalysis:
     analysis.screening_answers = [
         strip_em_dashes(a).strip() for a in analysis.screening_answers if str(a).strip()
     ]
+    analysis.category = normalize_category_label(analysis.category)
     return analysis
 
 

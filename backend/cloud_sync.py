@@ -351,6 +351,7 @@ class CloudSyncManager:
                 "posted_at": _normalize_iso_utc(j.get("posted_at_utc") or j.get("created_at")),
                 "proposals_count": str(j.get("proposals") or "").strip(),
                 "description": str(j.get("description") or ""),
+                "category": str(j.get("category") or "").strip(),
             }
             fp = _fingerprint(content_fields)
             if prev_state["jobs"].get(jid) != fp:

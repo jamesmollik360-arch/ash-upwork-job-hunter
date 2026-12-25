@@ -31,6 +31,7 @@ const SVG_ICONS = {
 const state = {
   activeTab: "feed",
   activeDetailMode: "details",
+  activeCategoryFilter: "",
   activeProposalSubView: "tracker",
   activeTrainingSubtab: "hired",
   jobs: [],
@@ -293,7 +294,7 @@ async function bootstrapData() {
   document.getElementById("stat-active-model").textContent = data.gemini_model || "--";
   document.getElementById("settings-data-dir").textContent = data.data_dir || "%APPDATA%\\AshUpworkJobHunter\\";
 
-  const verText = `v${data.app_version || "1.9.1"}`;
+  const verText = `v${data.app_version || "1.10.0"}`;
   const v1 = document.getElementById("stat-app-version");
   const v2 = document.getElementById("settings-app-version");
   if (v1) v1.textContent = verText;
@@ -725,9 +726,21 @@ async function loadCurrentTab() {
 
 async function loadJobs(tab) {
   const q = document.getElementById("global-search-input").value.trim();
-  const res = await apiFetch(`/api/jobs?tab=${encodeURIComponent(tab)}&q=${encodeURIComponent(q)}`);
+  const cat = state.activeCategoryFilter || "";
+  const res = await apiFetch(
+    `/api/jobs?tab=${encodeURIComponent(tab)}&q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}`
+  );
   state.jobs = res.jobs || [];
   if (res.usage) renderUsage(res.usage);
+  if (res.category_counts) {
+    const cc = res.category_counts;
+    const allEl = document.getElementById("cat-cnt-all");
+    const docEl = document.getElementById("cat-cnt-doc");
+    const saasEl = document.getElementById("cat-cnt-saas");
+    if (allEl) allEl.textContent = String(cc.all ?? 0);
+    if (docEl) docEl.textContent = String(cc["Documentary"] ?? 0);
+    if (saasEl) saasEl.textContent = String(cc["SaaS Video"] ?? 0);
+  }
   document.getElementById("queue-count-label").textContent = `${state.jobs.length} job${state.jobs.length === 1 ? "" : "s"}`;
   renderJobQueue();
 
@@ -787,12 +800,18 @@ function renderJobQueue() {
       const rescuedBadge = job.is_rescued
         ? `<span class="tag tag-applied">${SVG_ICONS.sparkles} Rescued</span>`
         : "";
+      const catBadge =
+        job.category === "Documentary"
+          ? `<span class="tag cat-badge-doc">Documentary</span>`
+          : job.category === "SaaS Video"
+          ? `<span class="tag cat-badge-saas">SaaS Video</span>`
+          : "";
 
       return `
         <article class="job-card ${isSel ? "selected" : ""}" data-job-id="${escapeHtml(job.job_id)}">
           <div class="job-card-top">
             <span class="posted-pill">Posted ${escapeHtml(job.posted_time_bd || "Just now")} · Proposals: ${escapeHtml(job.proposals || "N/A")}</span>
-            <div class="btn-group">${rescuedBadge}${attBadge}${warnBadge}${statusBadge}</div>
+            <div class="btn-group">${catBadge}${rescuedBadge}${attBadge}${warnBadge}${statusBadge}</div>
           </div>
 
           <div class="job-card-title">${escapeHtml(job.title)}</div>
@@ -1082,8 +1101,16 @@ function renderJobDetail(job) {
 
   document.getElementById("detail-title").textContent = job.title;
 
+  const catChip =
+    job.category === "Documentary"
+      ? `<span class="tag cat-badge-doc">Documentary</span>`
+      : job.category === "SaaS Video"
+      ? `<span class="tag cat-badge-saas">SaaS Video</span>`
+      : "";
   const chipHtml = [
+    catChip,
     `<span class="tag">${SVG_ICONS.clock} ${escapeHtml(job.posted_time_bd || "N/A")}</span>`,
+    `<span class="tag">Proposals: ${escapeHtml(job.proposals || "N/A")}</span>`,
     `<span class="tag">${SVG_ICONS.mapPin} ${escapeHtml(job.country || "Unknown")}${job.state ? " (" + escapeHtml(job.state) + ")" : ""}</span>`,
     `<span class="tag">${escapeHtml(job.budget_text || "Not specified")}</span>`,
     job.experience_level ? `<span class="tag">${escapeHtml(job.experience_level)}</span>` : "",
@@ -1213,7 +1240,33 @@ function renderJobDetail(job) {
     screenBox.classList.add("hidden");
   }
 
-  document.getElementById("detail-description").textContent = job.description || "No description provided.";
+  const fullDesc = job.description || "No description provided.";
+  document.getElementById("detail-description").textContent = fullDesc;
+  const descTrim = fullDesc.trim().toLowerCase();
+  const looksTruncated = descTrim.endsWith("...") || descTrim.endsWith("…") || descTrim.endsWith("[more]") || descTrim.endsWith("(more)");
+  const refreshDescBtn = document.getElementById("btn-refresh-full-desc");
+  if (refreshDescBtn) {
+    refreshDescBtn.classList.toggle("hidden", !looksTruncated);
+    refreshDescBtn.onclick = async () => {
+      refreshDescBtn.disabled = true;
+      refreshDescBtn.textContent = "Fetching...";
+      try {
+        const res = await apiFetch(`/api/jobs/${encodeURIComponent(job.job_id)}/refresh-description`, { method: "POST" });
+        if (res.job) {
+          const idx = state.jobs.findIndex((x) => x.job_id === res.job.job_id);
+          if (idx !== -1) state.jobs[idx] = res.job;
+          state.selectedJob = res.job;
+          renderJobDetail(res.job);
+        }
+        showToast(res.updated ? `Updated full post (${res.new_len} chars)!` : "Upwork returned the same text.");
+      } catch (e) {
+        showToast(`Could not refresh post: ${e.message}`, 4500);
+      } finally {
+        refreshDescBtn.disabled = false;
+        refreshDescBtn.innerHTML = `${SVG_ICONS.refresh} Fetch Full Post`;
+      }
+    };
+  }
   document.getElementById("detail-cost-meta").textContent =
     `Model: ${job.gemini_model || "N/A"} | Prompt: ${job.prompt_tokens || 0} (Cached: ${job.cached_tokens || 0}) | ` +
     `Output: ${job.output_tokens || 0} | Est. Cost: $${Number(job.estimated_cost_usd || 0).toFixed(6)}`;
@@ -2201,6 +2254,16 @@ function bindUIEvents() {
   document.querySelectorAll(".top-nav-btn").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
   document.querySelectorAll(".subtab-btn[data-subtab]").forEach((b) => b.addEventListener("click", () => switchTrainingSubtab(b.dataset.subtab)));
   document.querySelectorAll(".prop-view-btn").forEach((b) => b.addEventListener("click", () => switchProposalSubView(b.dataset.propview)));
+
+  document.querySelectorAll(".cat-filter-pill").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      state.activeCategoryFilter = pill.dataset.category || "";
+      document.querySelectorAll(".cat-filter-pill").forEach((x) => {
+        x.classList.toggle("active", (x.dataset.category || "") === state.activeCategoryFilter);
+      });
+      loadJobs("feed");
+    });
+  });
 
   let gSearchTimer;
   document.getElementById("global-search-input").addEventListener("input", () => {
